@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 import math
 from typing import Literal, Sequence
@@ -268,6 +268,17 @@ def _runs_test(binary: Sequence[int]) -> tuple[float, float]:
     return z_stat, min(1.0, p_value)
 
 
+def _segment_bounds(outcomes: Sequence[SpinOutcome]) -> list[tuple[int, int]]:
+    """Return [start, end) ranges of unbroken runs: same session, consecutive sequence indices."""
+    cuts = [0]
+    for i in range(1, len(outcomes)):
+        a, b = outcomes[i - 1], outcomes[i]
+        if a.session_id != b.session_id or b.sequence_index != a.sequence_index + 1:
+            cuts.append(i)
+    cuts.append(len(outcomes))
+    return list(zip(cuts, cuts[1:]))
+
+
 def _compute_independence(labels: Sequence[str], wheel: WheelSpec) -> IndependenceReport:
     binary_nz = [
         1 if classify_parity(lbl) is Parity.ODD else 0
@@ -331,7 +342,11 @@ def analyze_outcomes(
     rng_seed: int = 42,
     fdr_method: Literal["by", "bh"] = "by",
 ) -> StatisticalAnalysisReport:
-    """Run a scientifically guarded statistical analysis on validated SpinOutcomes."""
+    """Run a scientifically guarded statistical analysis on validated SpinOutcomes.
+
+    Counts pool every outcome. Order-dependent statistics never cross a session, missed spin or
+    gap: independence uses the longest unbroken run and rolling windows stay inside runs.
+    """
     if not outcomes:
         raise ValueError("At least one SpinOutcome is required for statistical analysis.")
     if fdr_method not in {"by", "bh"}:
@@ -344,6 +359,9 @@ def analyze_outcomes(
         raise ValueError(f"Outcomes contain labels invalid for '{rule_config.name}': {sorted(unknown)}")
 
     sources = tuple(sorted({o.source for o in outcomes}))
+    if "synthetic_test" in sources and len(sources) > 1:
+        raise ValueError("Synthetic and real outcomes must be analysed separately.")
+    bounds = _segment_bounds(outcomes)
     total = len(labels)
     pocket_count = len(wheel.labels)
 
@@ -383,8 +401,13 @@ def analyze_outcomes(
 
     parity_report = _compute_parity_report(labels, wheel)
     raw_sectors = _compute_sector_items_raw(labels, rule_config, wheel)
-    independence = _compute_independence(labels, wheel)
-    rolling = _compute_rolling_window(labels, wheel, rolling_window_size)
+    longest = max(bounds, key=lambda b: b[1] - b[0])
+    independence = _compute_independence(labels[longest[0] : longest[1]], wheel)
+    rolling = tuple(
+        replace(point, end_index=start + point.end_index)
+        for start, end in bounds
+        for point in _compute_rolling_window(labels[start:end], wheel, rolling_window_size)
+    )
 
     # Single FDR family across all global & configured-sector tests (no double adjustment).
     # Default is Benjamini-Yekutieli ('by') because tests share the same spin sample and
@@ -432,8 +455,11 @@ def analyze_outcomes(
         limitations.append(
             f"At N={total}, minimum positive-probability expected count is {min_active_expected:.2f} (< 5.0); rely on the Monte Carlo global p-value rather than asymptotic chi-square."
         )
-    if "synthetic_test" in sources and len(sources) > 1:
-        limitations.append("WARNING: Dataset mixes synthetic_test data with other observation sources.")
+    if len(bounds) > 1:
+        limitations.append(
+            f"The data has {len(bounds)} unbroken runs; runs and lag-1 statistics use only the longest "
+            f"({longest[1] - longest[0]} spins)."
+        )
     if not rule_config.sectors:
         limitations.append("No wheel sectors configured in GameRuleConfig; sector analysis omitted.")
 

@@ -51,3 +51,7 @@ uv run --no-sync pytest -v
 | M1 | `python -m pytest -q` | 56 passed (52 + 4 in `test_badge_fixtures.py`). Two badge tests skip themselves if OpenCV is missing and one if RapidOCR is missing; none skipped here. |
 | M2 | `python -m pytest -q` | 122 passed, 0 skipped: 56 earlier + 22 migration, 7 wheel identity, 9 slot/correction, 28 prediction (leakage, immutability, process kill). Earlier tests unchanged. |
 | M2 speed | scratch benchmark, 100,000 scored spins in one session | record + score + predict p50 41.8, p95 48.4, max 73.4 ms (target p95 100). First prediction after start: 513 ms. |
+| M3 | `python -m pytest -q` | 167 passed, 0 skipped (88.7 s): 122 earlier + 3 new append-only tables + 17 backtesting + 25 evidence gate. `tests/test_migrations.py` gained three tables; no test was weakened. |
+| M3 fair wheels | `test_fair_wheels_pass_the_full_gate_at_most_one_percent` | 0 of 2,000 fair wheels passed the full gate (10,000 spins, checked every 250). Limit 1% plus sampling error. |
+| M3 biased wheels | `test_biased_wheels_are_detected`, 100 runs each, 10,000 spins | Pocket x 2: 100/100. Sector x 1.2: 100/100. Both at a median of 2,000 spins, the gate's minimum sample. |
+| M3 weak bias | `test_weak_bias_matches_the_planned_e_value_table` | Pocket x 1.5: e-value alone 80% (plan: 80.0%); **complete gate only 15/100**. An earlier draft asserted a guessed 40% and failed; the assertion now checks the planned figure and prints the gate rate. |

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session as OrmSession, sessionmaker
 
 from rob_run.domain.models import InvalidSessionTransitionError, SessionStatus, UnresolvedSlotError
 from rob_run.domain.wheels import GameRuleConfig, WheelSpec
+from rob_run.evidence.gate import NO_EDGE
 from rob_run.prediction.contracts import Predictor
 from rob_run.prediction.history import (
     HistoryAccumulator,
@@ -36,7 +37,6 @@ from rob_run.storage.orm import (
 )
 from rob_run.storage.repositories import SqlAlchemyUnitOfWork
 
-NO_EDGE = "NO STATISTICALLY SUPPORTED EDGE"
 PredictorFactory = Callable[[WheelSpec], Predictor]
 
 

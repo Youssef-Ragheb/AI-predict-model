@@ -5,14 +5,19 @@ import sqlite3
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from rob_run.domain.wheels import GameRuleConfig, wheel_fingerprint
+from rob_run.backtesting import build_report, walk_forward
+from rob_run.backtesting.runs import save_report
+from rob_run.domain.wheels import GameRuleConfig, WheelKind, make_fair_wheel, wheel_fingerprint
+from rob_run.evidence.service import EvidenceService
+from rob_run.prediction.predictors import UniformBaseline
 from rob_run.storage.database import DatabaseConfig, create_db_engine, downgrade_migrations, run_migrations
 from rob_run.storage.orm import Base
 
 APPEND_ONLY = {
     "rule_configs", "wheel_identities", "raw_observations", "spin_slots", "spin_outcomes", "slot_resolutions",
     "outcome_corrections", "model_versions", "prediction_sets", "predictions", "prediction_status_events",
-    "evaluations", "evaluation_revisions", "audit_events",
+    "evaluations", "evaluation_revisions", "audit_events", "backtest_runs", "backtest_metrics",
+    "evidence_snapshots",
 }
 STAMP = "2026-01-01 00:00:00.000000"
 
@@ -150,6 +155,10 @@ def _fill(ledger):
     ledger.sessions.correct_outcome(o.id, "8", reason="misread", author="tester")
     ledger.predictions.generate(s.id)
     ledger.sessions.record_missed(s.id, "looked away")
+    EvidenceService(ledger.factory).snapshot()
+    wheel = make_fair_wheel(WheelKind.EUROPEAN)
+    report = build_report(walk_forward([[1, 2, 3]], wheel, UniformBaseline), GameRuleConfig.default_european())
+    save_report(ledger.factory, kind="test", model_name="uniform", config={}, report=report)
     with ledger.engine.begin() as conn:
         conn.exec_driver_sql(
             "INSERT INTO raw_observations (session_id, source_type, review_status, captured_at) "

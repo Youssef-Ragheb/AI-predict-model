@@ -321,3 +321,50 @@ class EvaluationRevisionRow(Base):
     baseline_brier: Mapped[float] = mapped_column(Float, nullable=False)
     details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class BacktestRunRow(Base):
+    """One finished backtest; always exploratory."""
+
+    __tablename__ = "backtest_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    label: Mapped[str] = mapped_column(String(128), nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class BacktestMetricRow(Base):
+    """One metric of a backtest beside its baseline."""
+
+    __tablename__ = "backtest_metrics"
+    __table_args__ = (UniqueConstraint("run_id", "target_type", "metric", name="uq_backtest_metric"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("backtest_runs.id", ondelete="RESTRICT"), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    metric: Mapped[str] = mapped_column(String(32), nullable=False)
+    spins: Mapped[int] = mapped_column(Integer, nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    baseline: Mapped[float | None] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+
+
+class EvidenceSnapshotRow(Base):
+    """Append-only record of a gate verdict."""
+
+    __tablename__ = "evidence_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wheel_identity_id: Mapped[int] = mapped_column(ForeignKey("wheel_identities.id", ondelete="RESTRICT"), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(64), nullable=False)
+    timing: Mapped[str] = mapped_column(String(32), nullable=False)
+    evaluated: Mapped[int] = mapped_column(Integer, nullable=False)
+    log_e: Mapped[float] = mapped_column(Float, nullable=False)
+    mean_gain: Mapped[float | None] = mapped_column(Float)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)

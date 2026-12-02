@@ -1,7 +1,7 @@
 # HANDOFF — Authoritative Current-State Checkpoint
 
 **Last Updated**: 2026-12-02  
-**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0 and M2 accepted, M1 closed (insufficient images), **M3 next** (`MILESTONE_PLAN.md`)  
+**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0, M2 and M3 accepted, M1 closed (insufficient images). Next: M6 and M7 (no packages), then M4, M5a, M8, M9 once packages are approved (`MILESTONE_PLAN.md`)  
 **Remote Repository**: `https://github.com/Youssef-Ragheb/AI-predict-model.git` (`origin/main`)  
 **Last Verified Commit**: the latest milestone commit on local branch `implementation`, based on `d8806f5` (`origin/phase3-m0-fixes`). Local `main` is `a00ac27`, `origin/main` is `f31ecbc`. `implementation` is not pushed.
 
@@ -27,7 +27,7 @@
 
 ## 2. Exact Next Actions (In Order)
 
-1. Implement M3, then M4-M9 in dependency order, one local commit per accepted milestone.
+1. Implement M6 and M7, then M4, M5a, M8 and M9 in dependency order, one local commit per accepted milestone.
 2. **User input**: real images and recordings (X2), capture test at 125% and 150% scale, package approvals (X3).
 
 ## 3. What the Next Agent Must NOT Do Yet

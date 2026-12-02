@@ -66,3 +66,8 @@
 - **Acceptance**: scripted session with two missed spins, a correction and two restarts matches an independent record. Incremental state equals a rebuild over 150 random steps. Killing the process three times lost no reported row.
 - **Found while testing**: SQLAlchemy 2.1 unquotes database paths, so a folder named `100%25` opened the wrong path; fixed by building the URL from its parts.
 - **Limits**: manual timing is `SELF_REPORTED`; every prediction shows `NO STATISTICALLY SUPPORTED EDGE` until the M3 gate exists.
+
+## M3 - Backtesting, simulators and evidence gate (2026-12-02): accepted
+- **Done**: fair, biased, sector and changing-wheel simulators; expanding and sliding walk-forward; replay; reports beside their baseline; block bootstrap; e-process, e-BH and the five-part gate; `0003_backtests`; segment guard in the statistics engine.
+- **Acceptance**: fair rate 0/2,000; planned strong biases detected; each condition alone blocks the verdict; replay equals the ledger exactly and detects tampering; a reader that drops one number is blocked by its declared misses.
+- **Limits**: the gate is deliberately strict, so a single pocket at x 1.5 is found in 15% of runs within 10,000 spins. A reader that drops one number **without** declaring the misses cannot be recognised by the gate; M5 must prevent that.

@@ -58,3 +58,14 @@ class DirichletShrinkage(Predictor):
     def distribution(self) -> np.ndarray:
         alpha = self.concentration * self.wheel.probabilities + self.counts
         return alpha / alpha.sum()
+
+
+PREDICTORS: dict[str, type[Predictor]] = {c.name: c for c in (UniformBaseline, DirichletShrinkage)}
+
+
+def build_predictor(name: str, version: str, params: dict[str, Any], wheel: WheelSpec) -> Predictor:
+    """Rebuild a predictor from its stored version."""
+    cls = PREDICTORS.get(name)
+    if cls is None or cls.version != version:
+        raise LookupError(f"Unknown model '{name}' version '{version}'.")
+    return cls(wheel, **params)
