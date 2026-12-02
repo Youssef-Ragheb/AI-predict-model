@@ -1,38 +1,40 @@
 # Testing & Validation Guide — ROB RUN Intelligence
 
-## 1. Environment Setup (Windows 10, Python 3.13.9, `uv`)
+## 1. Environment & Reproducibility Status
 
-Virtual environment and cache live outside OneDrive on `M:` to prevent sync locks and preserve `C:` disk space:
+> [!WARNING]
+> **Dependency Reproducibility**: `pyproject.toml` and `uv.lock` declare Phase 1 + Phase 3 dependencies (`alembic`, `numpy`, `pydantic`, `SQLAlchemy`, `scipy`, `statsmodels`, `pytest`). A fresh `uv sync --python 3.13` reproduces the **27 Phase 1 + Phase 3 tests** (`test_wheels`, `test_rules`, `test_storage`, `test_sessions`, `test_stats`). Reproducing all **33 tests** (including the 6 Phase 2 spike tests) requires the additional `uv pip install` step below until Phase 2 integration is approved.
+
+Virtual environment and cache live outside OneDrive on `M:` to prevent sync locks and conserve `C:` disk space:
 
 ```powershell
 $env:UV_CACHE_DIR = "M:\uv-cache"
 $env:UV_PROJECT_ENVIRONMENT = "M:\venvs\rob-run-intelligence"
+
+# 1. Reproduces Phase 1 + Phase 3 (27 tests):
 uv sync --python 3.13
-```
+uv run --no-sync pytest tests/test_rules.py tests/test_sessions.py tests/test_storage.py tests/test_wheels.py tests/test_stats.py -v
 
-*(Note: Phase 2 spike packages `mss`, `rapidocr`, `onnxruntime`, `opencv-python-headless` are currently installed in `M:\venvs\rob-run-intelligence` via `uv pip install` and not yet pinned in `pyproject.toml` pending Phase 2 integration approval.)*
-
-## 2. Automated Test Command & Observed Result
-
-```powershell
-$env:UV_CACHE_DIR = "M:\uv-cache"
-$env:UV_PROJECT_ENVIRONMENT = "M:\venvs\rob-run-intelligence"
+# 2. Additional spike packages required to reproduce all 33 tests (Phase 1 + 2 + 3):
+uv pip install --python M:\venvs\rob-run-intelligence\Scripts\python.exe mss rapidocr onnxruntime opencv-python-headless
 uv run --no-sync pytest -v
 ```
 
-- **Last Observed Result**: **26 passed in 2.62s** (`0` failed, `0` skipped) on commit `ea6a17e`.
-  - `tests/test_wheels.py` (10): European/American defaults, custom clockwise order, `0`/`00` parity = `ZERO`, probability validation.
-  - `tests/test_rules.py` (4): `GameRuleConfig`, `SectorDefinition` validation.
-  - `tests/test_storage.py` (3): Alembic empty-DB upgrade, SQLite `WAL` + `foreign_keys=ON`, rollback & hot backup.
-  - `tests/test_sessions.py` (3): Lifecycle state machine, invalid transitions, audit events, manual spin recording.
-  - `tests/test_phase2_spikes.py` (5): Capture region bounds, OCR normalization, `00` rule rejection, manual correction preserving raw OCR, duplicate vs. legitimate repeat spin.
-  - `tests/test_phase2_e2e.py` (1): Synthetic PNG -> `RapidOCR` -> `ObservationValidator` -> Phase 1 SQLite WAL persistence.
+## 2. Observed Test Results
+
+- **Command**: `uv run --no-sync pytest -v` (in `M:\venvs\rob-run-intelligence`)
+- **Result**: **33 passed in 4.04s** (`0` failed, `0` skipped):
+  - **Phase 1 (22 tests — reproducible via `uv sync`)**: `test_wheels.py` (10), `test_rules.py` (4), `test_storage.py` (5 — includes new `downgrade` + `UniqueConstraint` + `RESTRICT` tests), `test_sessions.py` (3).
+  - **Phase 3 (5 tests — reproducible via `uv sync`)**: `test_stats.py` (5: known counts/parity/empty sectors, configured sectors + mixed-source warning, fair European wheel FDR check, planted-bias detection, Dirichlet posterior + invalid inputs).
+  - **Phase 2 Spikes (6 tests — require spike packages)**: `test_phase2_spikes.py` (5), `test_phase2_e2e.py` (1).
 
 ## 3. Verified vs. Unverified Behavior
 
-| Area | Status | Notes |
+| Area | Status | Evidence / Notes |
 | :--- | :--- | :--- |
-| Domain, Storage, Sessions | **VERIFIED** | Unit + integration tests pass; missing `downgrade`, unique-seq, and `RESTRICT` delete tests noted in `HANDOFF.md`. |
-| OCR Pipeline (Synthetic) | **VERIFIED (Synthetic)** | 114-image synthetic badge A/B benchmark in `docs/phase2/OCR_VALIDATION.md`. |
-| OCR Pipeline (Real Game UI) | **UNVERIFIED** | Requires real offline screenshots from Product Owner. |
-| Live `mss` Screen Capture | **BLOCKED (Headless)** | `BitBlt` fails with `WinError 5` in non-interactive shell; must be run interactively by user. |
+| Domain, Storage, Sessions | **VERIFIED** | 20 tests pass; missing `downgrade`, unique-seq, and `RESTRICT` delete tests noted in `HANDOFF.md`. |
+| OCR Pipeline (Synthetic 114-image A/B) | **REPORTED (Synthetic)** | `%TEMP%\rob_run_ocr_dataset\ocr_ab_results.json`; `295.21 ms` mean CPU latency exceeds `<50 ms` target. |
+| OCR Pipeline (Real Game UI) | **UNVERIFIED** | No real game screenshots tested yet. |
+| Capture DPI, Monitor Enum, ROI Bounds | **VERIFIED** | `per_monitor_v1`, `1` monitor (`1920x1080`), `validate_capture_region` tested. |
+| Actual `mss` Screenshot Capture (`BitBlt`) | **NOT VERIFIED / BLOCKED** | `WinError 5: Access is denied` in headless shell. |
+| Interactive Capture Latency | **NOT MEASURED** | Blocked by `WinError 5`. |

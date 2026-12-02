@@ -5,7 +5,9 @@ This project adapts selected MIT-licensed source code from the following open-so
 ## Roulette-Analytics-Lab
 - **Repository**: https://github.com/Theoneee001/Roulette-Analytics-Lab
 - **Commit**: `288497a426f43fa4d114d55c9350be481e287c73`
-- **Adapted File**: `src/roulette_lab/wheels.py` -> `src/rob_run/domain/wheels.py`
+- **Adapted Files**:
+  - `src/roulette_lab/wheels.py` -> `src/rob_run/domain/wheels.py`
+  - `src/roulette_lab/statistics.py` -> `src/rob_run/stats/bias.py`
 - **License**: MIT License
 
 ```text

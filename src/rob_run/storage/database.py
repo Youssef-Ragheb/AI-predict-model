@@ -70,6 +70,16 @@ def run_migrations(config: DatabaseConfig | None = None, revision: str = "head")
     command.upgrade(alembic_cfg, revision)
 
 
+def downgrade_migrations(config: DatabaseConfig | None = None, revision: str = "base") -> None:
+    """Revert Alembic migrations down to the target revision."""
+    cfg = config or DatabaseConfig()
+    migrations_dir = Path(__file__).resolve().parent / "migrations"
+    alembic_cfg = Config()
+    alembic_cfg.set_main_option("script_location", str(migrations_dir))
+    alembic_cfg.set_main_option("sqlalchemy.url", cfg.url)
+    command.downgrade(alembic_cfg, revision)
+
+
 def backup_sqlite_db(source_path: Path, dest_path: Path) -> Path:
     """Perform a consistent online hot backup of a SQLite database (WAL-safe)."""
     if not source_path.exists():

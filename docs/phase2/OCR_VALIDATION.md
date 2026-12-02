@@ -8,41 +8,60 @@
 
 ## 1. Test Dataset & Methodology
 
-- **Dataset**: **114** reproducible synthetic offline roulette badge images (`38` American symbols `0, 00, 1–36` × `3` quality tiers: `clean`, `low_contrast`, `noisy_small`) saved to `%TEMP%\rob_run_ocr_dataset\` with full A/B audit metadata in `ocr_ab_results.json`.
+- **Dataset (Synthetic Proxy)**: **114** synthetic offline roulette badge images (`38` American symbols `0, 00, 1–36` × `3` quality tiers: `clean`, `low_contrast`, `noisy_small`) generated locally to `%TEMP%\rob_run_ocr_dataset\` with full A/B output in `ocr_ab_results.json` (ephemeral local artifact, not committed).
 - **A/B Comparison**:
   - **Mode A (Raw Crop)**: Unmodified badge image passed directly to `RapidOCR`.
   - **Mode B (Preprocessed Crop)**: 3× bicubic upscale + 24px `BORDER_REPLICATE` padding + LAB-space CLAHE contrast normalization.
-- **Validation Gate**: Normalized digits must exist in `GameRuleConfig.default_american().labels` AND `confidence >= 0.80` to auto-accept; non-numeric/mixed characters are rejected as ambiguous (`normalize_ocr_candidate`).
+- **Validation Gate**: Normalized digits must exist in `GameRuleConfig.default_american().labels` AND `confidence >= 0.80` to auto-accept; non-numeric/mixed characters are rejected (`normalize_ocr_candidate`).
 
 > [!IMPORTANT]
-> **Dataset Caveat**: This spike used a synthetic offline proxy dataset because no real game screenshots exist in the workspace and live game interaction is prohibited. Production accuracy must be re-measured on real offline game screenshots before enabling auto-accept in production.
+> **Synthetic Dataset & Latency Caveats**:
+> 1. This benchmark used a **synthetic** 114-image proxy dataset. Zero observed false accepts on this synthetic dataset does **not** prove a zero real-world false acceptance rate. Real offline game screenshots have not been tested yet.
+> 2. Measured CPU latency (`295.21 ms` mean, `362.93 ms` p95) **does NOT meet** the original `<50 ms` target in `docs/research/PROTOTYPE_RECOMMENDATIONS.md`.
 
 ---
 
-## 2. Measured A/B Results (114 Images, CPU)
+## 2. Measured A/B Results (114 Synthetic Images, CPU — REPORTED)
 
 | Metric | Mode A: Raw Crop | Mode B: Preprocessed Crop |
 | :--- | :---: | :---: |
 | **Total Images** | `114` | `114` |
-| **Accepted Correct (`conf >= 0.80`)** | `110` (`96.49%`) | `112` (`98.25%`) |
-| **False Accepted (FAR)** | `2` (`1.75%`) | **`0` (`0.00%`)** |
-| **Rejected (FRR)** | `2` (`1.75%`) | `2` (`1.75%`) |
-| **Ambiguous Rate** | `0.00%` | `0.00%` |
+| **Accepted-Correct Readings** | `110` (`96.49%` of total) | `112` (`98.25%` of total) |
+| **Incorrect Auto-Accepts (False Accepts)** | `2` (`1.75%` of total) | `0` (`0.00%` on synthetic proxy) |
+| **Rejected Readings** | `2` (`1.75%` of total) | `2` (`1.75%` of total) |
+| **Coverage (Accepted / Total)** | `112 / 114` (`98.25%`) | `112 / 114` (`98.25%`) |
+| **Accepted Prediction Precision (Correct / Accepted)** | `110 / 112` (`98.21%`) | `112 / 112` (`100.00%` on synthetic proxy) |
+| **Ambiguous-Format Rate** | `0.00%` | `0.00%` |
 | **Mean Confidence** | `0.9798` | `0.9802` |
-| **Mean Latency (CPU)** | `291.89 ms` | `295.21 ms` |
+| **Mean Latency (CPU)** | `291.89 ms` | `295.21 ms` *(exceeds `<50 ms` target)* |
 | **P50 / P95 Latency (CPU)** | `286.32 ms` / `359.52 ms` | `294.20 ms` / `362.93 ms` |
 
 - **Peak Python Traced Memory (`tracemalloc`)**: `36.63 MB`.
-- **Conclusion**: OpenCV preprocessing (upscale + padding + CLAHE) eliminated **100% of false acceptances** (`2` -> `0`) at a negligible `+3.3 ms` latency cost.
+
+### Per-Quality-Tier Breakdown (`114` Synthetic Images)
+
+| Tier (`N=38` each) | Mode A (Raw): Correct / False-Acc / Rej | Mode B (Preprocessed): Correct / False-Acc / Rej |
+| :--- | :---: | :---: |
+| `clean` | `36 / 2 / 0` | `38 / 0 / 0` |
+| `low_contrast` | `37 / 0 / 1` | `38 / 0 / 0` |
+| `noisy_small` | `37 / 0 / 1` | `36 / 0 / 2` |
+
+### Per-Number-Type Breakdown (`114` Synthetic Images)
+
+| Number Type | Mode A (Raw): Correct / False-Acc / Rej | Mode B (Preprocessed): Correct / False-Acc / Rej |
+| :--- | :---: | :---: |
+| `single_digit` (`0, 1–9`, `N=30`) | `26 / 2 / 2` | `28 / 0 / 2` |
+| `double_zero` (`00`, `N=3`) | `3 / 0 / 0` | `3 / 0 / 0` |
+| `two_digit` (`10–36`, `N=81`) | `81 / 0 / 0` | `81 / 0 / 0` |
 
 ### Exact Failure Examples (from `ocr_ab_results.json`)
 
 - **Mode A (Raw Crop — 4 non-accepted/wrong)**:
-  - `clean_7.png` (truth `'7'`): misread as `'1'`, `confidence = 0.9327` (**False Accept**)
-  - `clean_9.png` (truth `'9'`): misread as `'6'`, `confidence = 0.9998` (**False Accept**)
+  - `clean_7.png` (truth `'7'`): misread as `'1'`, `confidence = 0.9327` (**Incorrect Auto-Accept**)
+  - `clean_9.png` (truth `'9'`): misread as `'6'`, `confidence = 0.9998` (**Incorrect Auto-Accept**)
   - `low_contrast_7.png` (truth `'7'`): `raw_ocr_text = None`, `confidence = 0.0` (Rejected)
   - `noisy_small_9.png` (truth `'9'`): `raw_ocr_text = None`, `confidence = 0.0` (Rejected)
-- **Mode B (Preprocessed Crop — 2 rejected, 0 false accepts)**:
+- **Mode B (Preprocessed Crop — 2 rejected)**:
   - `noisy_small_0.png` (truth `'0'`): `raw_ocr_text = None`, `confidence = 0.0` (Rejected — empty detection)
   - `noisy_small_3.png` (truth `'3'`): `raw_ocr_text = None`, `confidence = 0.0` (Rejected — empty detection)
 

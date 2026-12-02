@@ -8,18 +8,30 @@
 
 ## Phase 1 — Foundation & Data Integrity (VERIFIED)
 - **Commits**: `534f5d0` (initial commit), `d01ee0c` (Alembic `env.py` fix for `-x sqlalchemy.url` and `DatabaseConfig` fallback).
-- **Implemented**: `src/rob_run/domain/` (`wheels.py`, `models.py`), `src/rob_run/storage/` (`database.py`, `orm.py`, `repositories.py`, `0001_initial_schema.py`), `src/rob_run/sessions/` (`service.py`), `THIRD_PARTY_NOTICES.md`.
-- **Failed Attempt & Resolution**: Initial `alembic upgrade head` CLI failed with `KeyError: 'url'` because `alembic.ini` had no default URL; resolved in `d01ee0c` by updating `env.py`.
-- **Verified**: `20` Phase 1 `pytest` tests passed; `alembic upgrade head -> downgrade base -> upgrade head` verified on empty SQLite DB.
+- **Implemented**: `src/rob_run/domain/` (`wheels.py` adapted from `Theoneee001/Roulette-Analytics-Lab` without installing that repo, `models.py`), `src/rob_run/storage/` (`database.py`, `orm.py`, `repositories.py`, `0001_initial_schema.py`), `src/rob_run/sessions/` (`service.py`), `THIRD_PARTY_NOTICES.md`.
+- **Failed Attempt & Resolution**: Initial `alembic upgrade head` CLI failed with `KeyError: 'url'`; resolved in `d01ee0c`.
+- **Verified**: `20` Phase 1 `pytest` tests passed (reproducible via `uv sync`); `alembic upgrade head -> downgrade base -> upgrade head` verified on empty SQLite DB.
 
 ## Phase 2 — Data Collection & Observation Validation Spikes (IN PROGRESS)
 - **Commit**: `ea6a17e` (`Phase 2 validation spikes, automated tests, and hardened .gitignore`), pushed to `origin/main` (`https://github.com/Youssef-Ragheb/AI-predict-model.git`).
-- **Completed**:
-  - `prototypes/phase2/capture_spike.py`: DPI awareness (`per_monitor_v1`), monitor enumeration, `CaptureRegion` validation.
-  - `prototypes/phase2/ocr_spike.py`: 114-image synthetic offline A/B benchmark completed (`Raw`: `110/114`, `2` false accepts; `Preprocessed`: `112/114`, `0` false accepts, `2` rejected, `mean = 295.21 ms` CPU).
+- **Completed / Verified**:
+  - `prototypes/phase2/capture_spike.py`: DPI awareness (`per_monitor_v1`), monitor enumeration (`1` monitor), `CaptureRegion` validation **VERIFIED**.
   - `prototypes/phase2/observation_spike.py`: 6-stage pipeline distinguishing static duplicates from legitimate repeat numbers + manual correction preserving raw OCR.
-  - `tests/test_phase2_spikes.py` (5 tests) + `tests/test_phase2_e2e.py` (1 end-to-end PNG -> RapidOCR -> Validator -> Phase 1 SQLite WAL test).
-  - **Failed Attempt & Resolution**: `test_phase2_e2e.py` initially hit `ValueError` on differing frame shapes in `ObservationValidator.process_frame`; fixed by treating shape changes as `delta = 999.0` (`IGNORED_UNSTABLE`).
-- **Blockers / Unverified**:
-  - `mss` `BitBlt` raised `WinError 5: Access is denied` in the non-interactive agent shell; **real interactive desktop capture** has not yet been measured.
-  - OCR benchmark used a **synthetic** 114-image proxy dataset; **real game screenshots** have not yet been tested.
+  - `tests/test_phase2_spikes.py` (5 tests) + `tests/test_phase2_e2e.py` (1 synthetic PNG -> RapidOCR -> Validator -> SQLite WAL test): **6 / 6** passed (**26 / 26** total).
+  - **Failed Attempt & Resolution**: `test_phase2_e2e.py` initially hit `ValueError` on differing frame shapes in `ObservationValidator.process_frame`; fixed by treating shape changes as `delta = 999.0`.
+- **Reported (Synthetic Benchmark)**:
+  - `prototypes/phase2/ocr_spike.py`: 114-image **synthetic** A/B benchmark (`Raw`: `110/114` accepted-correct, `2` false accepts, `2` rejected; `Preprocessed`: `112/114` accepted-correct, `0` false accepts on synthetic proxy, `2` rejected, `98.25%` coverage, `295.21 ms` mean CPU latency — exceeds `<50 ms` target).
+- **Blocked / Unverified**:
+  - Actual `mss` screenshot capture (`BitBlt` raised `WinError 5`) and interactive capture latency (**NOT VERIFIED / NOT MEASURED**).
+  - Real offline game screenshots (**UNVERIFIED**).
+  - Phase 2 spike dependencies are not yet declared in `pyproject.toml` / `uv.lock`.
+
+## Phase 3 — Statistical Analysis Engine (VERIFIED)
+- **Dependencies Added (`pyproject.toml` + `uv.lock`)**: `scipy==1.18.1`, `statsmodels==0.15.0` (pulls `pandas==3.1.2`).
+- **Incremental Phase 1 Fixes**:
+  - Added `downgrade_migrations()` to `src/rob_run/storage/database.py` and 2 missing integrity tests (`test_alembic_downgrade_and_reupgrade`, `test_unique_sequence_index_and_restrict_delete`) to `tests/test_storage.py`.
+  - Added `SessionService.record_outcome(..., source=...)` in `src/rob_run/sessions/service.py` for explicit provenance tracking (`manual`, `imported_historical`, `ocr_auto`, `manual_review`, `synthetic_test`).
+- **Implemented (`src/rob_run/stats/`)**:
+  - `bias.py`: Adapted from MIT `Roulette-Analytics-Lab` (`statistics.py` @ `288497a`) for `chi_square_fairness`, `monte_carlo_global_pvalue`, `max_count_test`, `dirichlet_posterior`, `simulate_spin_counts`.
+  - `engine.py`: `analyze_outcomes` computing number frequencies, Odd/Even/Zero (`0`/`00` excluded), configurable wheel-sector frequencies, rolling-window stats, Wald-Wolfowitz runs test + lag-1 autocorrelation, Wilson 95% CIs, Benjamini-Hochberg FDR, sample-size tiers, and scientific limitations.
+- **Verified**: `uv run --no-sync pytest -v` passed **33 / 33** tests (`4.04s`, `0` skipped).

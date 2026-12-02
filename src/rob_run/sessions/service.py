@@ -89,6 +89,21 @@ class SessionService:
 
     def record_manual_spin(self, session_id: int, label: str) -> SpinOutcome:
         """Validate and append a manual spin outcome to an ACTIVE session."""
+        return self.record_outcome(session_id, label, source="manual")
+
+    def record_outcome(
+        self, session_id: int, label: str, *, source: str = "manual"
+    ) -> SpinOutcome:
+        """Validate and append a spin outcome with an explicit provenance source."""
+        allowed_sources = {
+            "manual",
+            "imported_historical",
+            "ocr_auto",
+            "manual_review",
+            "synthetic_test",
+        }
+        if source not in allowed_sources:
+            raise ValueError(f"Unsupported outcome source '{source}'.")
         with SqlAlchemyUnitOfWork(self._factory) as uow:
             session = uow.sessions.get(session_id)
             if session is None:
@@ -111,13 +126,18 @@ class SessionService:
                 session_id=session_id,
                 label=label,
                 parity=parity,
-                source="manual",
+                source=source,
             )
             uow.audit_events.append(
                 entity_type="session",
                 entity_id=session_id,
-                action="manual_spin_recorded",
-                payload={"outcome_id": outcome.id, "sequence_index": outcome.sequence_index, "label": label},
+                action="spin_recorded",
+                payload={
+                    "outcome_id": outcome.id,
+                    "sequence_index": outcome.sequence_index,
+                    "label": label,
+                    "source": source,
+                },
             )
             uow.commit()
             return outcome

@@ -1,35 +1,35 @@
 # HANDOFF — Authoritative Current-State Checkpoint
 
 **Last Updated**: 2026-12-02  
-**Current Phase**: **Phase 2 (Data Collection & Observation Validation)** — Spikes & Memory Setup Complete; Awaiting Review  
+**Current Phase**: **Phase 3 (Statistical Analysis Engine)** — Implementation & Tests Complete; Awaiting Review  
 **Remote Repository**: `https://github.com/Youssef-Ragheb/AI-predict-model.git` (`origin/main`)  
-**Last Verified Commit**: `ea6a17e` (`Phase 2 validation spikes, automated tests, and hardened .gitignore`)
+**Last Verified Commit**: *(See latest commit on `main` after Phase 3 commit)*
 
 ---
 
 ## 1. Exact Status Breakdown
 
-- **VERIFIED**:
-  - Phase 1 foundation (`domain/`, `storage/`, `sessions/`, Alembic `0001_initial_schema.py`) is implemented and committed.
-  - `uv run --no-sync pytest -v` passes **26 / 26** tests (`20` Phase 1 tests + `5` Phase 2 unit tests + `1` Phase 2 end-to-end synthetic PNG -> RapidOCR -> SQLite WAL test).
-  - `RapidOCR` 114-image **synthetic** A/B benchmark completed (`docs/phase2/OCR_VALIDATION.md`): Preprocessed crop achieved `112/114` (`98.25%`) with `0` false accepts (`0.00%` FAR) and `2` rejections (`1.75%` FRR) at `295.21 ms` mean CPU latency.
-  - Security & license audit passed (`0` secrets/credentials; `THIRD_PARTY_NOTICES.md` intact).
-- **REPORTED / PENDING REAL-WORLD VERIFICATION**:
-  - `mss` live screen capture (`prototypes/phase2/capture_spike.py`) detected `1` monitor (`1920x1080`) with `per_monitor_v1` DPI awareness, **but** `BitBlt` is **BLOCKED** in headless/non-interactive agent shells (`WinError 5: Access is denied`).
-  - Real offline game screenshots have **not** been supplied or benchmarked yet.
+- **VERIFIED (Supported by Committed Code & Test Output)**:
+  - **Phase 1**: `domain/`, `storage/` (including `downgrade_migrations`, `UniqueConstraint`, `ondelete="RESTRICT"`), `sessions/` (`record_outcome` with explicit provenance source), **22 / 22** Phase 1 tests pass.
+  - **Phase 3**: `src/rob_run/stats/` (`bias.py` adapted from MIT `Roulette-Analytics-Lab`, `engine.py` with frequency, Odd/Even/Zero, configurable sectors, rolling window, runs/autocorrelation, Wilson CIs, Benjamini-Hochberg FDR, sample-size awareness) + **5 / 5** Phase 3 tests pass (`tests/test_stats.py`).
+  - **Phase 1 + Phase 3 (`27` tests)** are reproducible via `uv sync --python 3.13` (`scipy==1.18.1`, `statsmodels==0.15.0` added to `pyproject.toml` & `uv.lock`).
+  - **Phase 2 Spikes**: **6 / 6** tests pass (**33 / 33** total) when Phase 2 spike packages are installed (`TESTING.md`).
+- **REPORTED (Ephemeral Benchmark Artifact)**:
+  - `RapidOCR` 114-image **synthetic** A/B benchmark (`docs/phase2/OCR_VALIDATION.md`), `295.21 ms` mean CPU latency (exceeds `<50 ms` target).
+- **NOT VERIFIED / BLOCKED (Remaining Phase 2 Issues — Non-Blocking for Phase 3, Required Before Final Release)**:
+  - Actual `mss` `BitBlt` screenshot capture (`WinError 5` in headless shell) & interactive capture latency (`NOT MEASURED`).
+  - Real game screenshots (`UNVERIFIED`).
+  - Phase 2 spike packages (`mss`, `rapidocr`, `onnxruntime`, `opencv-python-headless`) not yet in `pyproject.toml` / `uv.lock`.
 - **PLANNED**:
-  - Phase 2 Part B (production `capture/`, `ocr/`, `validation/` modules in `src/rob_run/`), plus Phases 3–7.
+  - Phase 2 Part B (full capture/OCR integration), Phase 4 (Prediction Engine), Phase 5 (Backtesting & Continuous Learning), Phase 6 (PySide6 UI), Phase 7 (QA & Release).
 
 ## 2. Exact Next Actions (In Order)
 
-1. **Product Owner / Interactive Test**: Run `prototypes/phase2/capture_spike.py` in an unlocked interactive Windows 10 desktop session to measure real `mss` capture latency and verify saved ROI screenshots.
-2. **Product Owner / Real Screenshots**: Supply representative offline roulette screenshots to calibrate `RapidOCR` confidence thresholds on real UI fonts.
-3. **Code Review & Approval**: Technical Lead / Product Owner reviews Phase 2 spike reports (`docs/phase2/`) and approves Phase 2 production integration (`src/rob_run/capture/`, `ocr/`, `validation/`).
-4. **Add Missing Phase 1 Storage Tests**: During Phase 2 integration, add tests in `tests/test_storage.py` for `alembic downgrade base -> upgrade head`, `UniqueConstraint("session_id", "sequence_index")`, and `ondelete="RESTRICT"`.
+1. **Product Owner / Tech Lead Review**: Review Phase 3 statistical engine (`src/rob_run/stats/`, `tests/test_stats.py`) and approve progression to **Phase 4 (Prediction Engine)** (or direct Phase 2 Part B completion).
+2. **Interactive Phase 2 Verification (Before Release)**: Run `prototypes/phase2/capture_spike.py` in an interactive Windows 10 session and supply real offline screenshots for OCR calibration.
 
 ## 3. What the Next Agent Must NOT Do Yet
 
-- **Do NOT** start Phase 3 (statistical engine), Phase 4 (prediction models), Phase 5 (backtesting/continuous learning), or Phase 6 (full PySide6 dashboard).
-- **Do NOT** claim live screen capture or real-world OCR accuracy is verified until tested on an interactive desktop with real offline screenshots.
-- **Do NOT** modify database schema without explicit approval.
-- **Do NOT** add `statistics.py` or `sequential.py` into `src/rob_run/` until Phase 3/5.
+- **Do NOT** start Phase 4 (prediction models), Phase 5 (backtesting), Phase 6 (PySide6 dashboard), or Phase 7 without explicit approval.
+- **Do NOT** claim live screen capture or real-world OCR accuracy is verified.
+- **Do NOT** mix `synthetic_test` outcomes with real observations.
