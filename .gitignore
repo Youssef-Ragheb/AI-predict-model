@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Virtual environments & caches
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Runtime data & local databases (keep outside OneDrive as well)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
