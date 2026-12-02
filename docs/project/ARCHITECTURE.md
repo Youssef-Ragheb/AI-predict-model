@@ -19,7 +19,11 @@ This document describes the **currently implemented** architecture (`src/rob_run
 - **Repositories**: `SqlAlchemyUnitOfWork` wrapping `RuleConfigRepository`, `SessionRepository`, `SpinOutcomeRepository`, `AuditEventRepository`.
 
 ### `rob_run.sessions` (`service.py`)
-- **`SessionService`**: Enforces `CREATED -> ACTIVE -> PAUSED -> CLOSED` transitions, records UTC timestamps, writes `AuditEvent`s, and validates manual spin entries against `GameRuleConfig`.
+- **`SessionService`**: Enforces `CREATED -> ACTIVE -> PAUSED -> CLOSED` transitions, records UTC timestamps, writes `AuditEvent`s, and validates spin entries with explicit source provenance (`manual`, `imported_historical`, `ocr_auto`, `manual_review`, `synthetic_test`).
+
+### `rob_run.stats` (`bias.py`, `engine.py`)
+- **`bias.py`** *(adapted from MIT `Roulette-Analytics-Lab`)*: `chi_square_fairness`, `monte_carlo_global_pvalue`, `max_count_test` (with valid union-bound for non-uniform wheels), `dirichlet_posterior`, `simulate_spin_counts`.
+- **`engine.py`**: `analyze_outcomes` computing number frequencies, Odd/Even/Zero (`0`/`00` excluded), configured wheel-sector frequencies, rolling windows, Wald-Wolfowitz runs test, Jammalamadaka-Sarma circular lag-1 wheel correlation, Wilson 95% CIs, single-pass Benjamini-Hochberg FDR (`raw_p_values` + `fdr_adjusted_p_values`), `AsymptoticAdequacy`, and scientific `limitations`.
 
 ---
 
