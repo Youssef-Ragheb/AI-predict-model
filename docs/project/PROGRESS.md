@@ -60,3 +60,9 @@
 - **Done**: 4 badge crops (no full screens) with labels and hashes; real-crop evaluation; colour vote; capture test on a local window.
 - **Acceptance**: met through the plan's "insufficient images" clause. Counts, intervals, latency and the 33 missing numbers are in `docs/phase2/OCR_VALIDATION.md` section 4.
 - **Not done (user input needed)**: held-out images, recordings, 125% and 150% scale. M5 therefore runs in assisted mode.
+
+## M2 - Ledger, wheel identity and first predictors (2026-12-02): accepted
+- **Done**: migration `0002_ledger` with backfill; wheel identity and game versions (P9); slots, missed spins, gaps, corrections; immutable prediction sets; scoring in the outcome transaction; uniform and Dirichlet models; metrics.
+- **Acceptance**: scripted session with two missed spins, a correction and two restarts matches an independent record. Incremental state equals a rebuild over 150 random steps. Killing the process three times lost no reported row.
+- **Found while testing**: SQLAlchemy 2.1 unquotes database paths, so a folder named `100%25` opened the wrong path; fixed by building the URL from its parts.
+- **Limits**: manual timing is `SELF_REPORTED`; every prediction shows `NO STATISTICALLY SUPPORTED EDGE` until the M3 gate exists.

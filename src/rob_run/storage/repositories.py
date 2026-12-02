@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession, sessionmaker
 
 from rob_run.domain.models import AuditEvent, Session, SessionStatus, SpinOutcome
@@ -62,9 +62,19 @@ class SessionRepository:
             started_at=row.started_at,
             paused_at=row.paused_at,
             closed_at=row.closed_at,
+            wheel_identity_id=row.wheel_identity_id,
+            game_version=row.game_version,
         )
 
-    def create(self, name: str, rule_config_id: int) -> Session:
+    def create(
+        self,
+        name: str,
+        rule_config_id: int,
+        *,
+        wheel_identity_id: int | None = None,
+        game_version: str | None = None,
+        event_started_at: datetime | None = None,
+    ) -> Session:
         """Create a new Session in CREATED state."""
         now = utc_now()
         row = SessionRow(
@@ -73,6 +83,9 @@ class SessionRepository:
             status=SessionStatus.CREATED.value,
             created_at=now,
             updated_at=now,
+            wheel_identity_id=wheel_identity_id,
+            game_version=game_version,
+            event_started_at=event_started_at,
         )
         self._db.add(row)
         self._db.flush()
@@ -139,22 +152,19 @@ class SpinOutcomeRepository:
         label: str,
         parity: str,
         source: str,
+        sequence_index: int,
         raw_observation_id: int | None = None,
+        recorded_at: datetime | None = None,
     ) -> SpinOutcome:
-        """Append a validated spin outcome with the next sequential index for the session."""
-        max_seq = self._db.scalar(
-            select(func.max(SpinOutcomeRow.sequence_index)).where(
-                SpinOutcomeRow.session_id == session_id
-            )
-        )
-        next_seq = 1 if max_seq is None else int(max_seq) + 1
+        """Append a validated spin outcome at its reserved sequence index."""
         row = SpinOutcomeRow(
             session_id=session_id,
             raw_observation_id=raw_observation_id,
-            sequence_index=next_seq,
+            sequence_index=sequence_index,
             label=label,
             parity=parity,
             source=source,
+            recorded_at=recorded_at or utc_now(),
         )
         self._db.add(row)
         self._db.flush()
@@ -221,8 +231,9 @@ class AuditEventRepository:
 class SqlAlchemyUnitOfWork:
     """Transactional Unit of Work managing repositories and commit/rollback."""
 
-    def __init__(self, session_factory: sessionmaker[OrmSession]) -> None:
+    def __init__(self, session_factory: sessionmaker[OrmSession], *, read_only: bool = False) -> None:
         self._factory = session_factory
+        self._read_only = read_only
         self._db: OrmSession | None = None
         self.rule_configs: RuleConfigRepository
         self.sessions: SessionRepository
@@ -231,6 +242,9 @@ class SqlAlchemyUnitOfWork:
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._db = self._factory()
+        if not self._read_only:
+            # Take the write lock now: a later upgrade could fail on a stale snapshot.
+            self._db.connection(execution_options={"sqlite_immediate": True})
         self.rule_configs = RuleConfigRepository(self._db)
         self.sessions = SessionRepository(self._db)
         self.spin_outcomes = SpinOutcomeRepository(self._db)
@@ -246,6 +260,13 @@ class SqlAlchemyUnitOfWork:
         finally:
             self._db.close()
             self._db = None
+
+    @property
+    def db(self) -> OrmSession:
+        """Return the open ORM session."""
+        if self._db is None:
+            raise RuntimeError("Unit of work is not open.")
+        return self._db
 
     def commit(self) -> None:
         """Commit the current transaction."""

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+import hashlib
+import json
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -49,6 +51,17 @@ _RED_NUMBERS: frozenset[str] = frozenset(
         "1", "3", "5", "7", "9", "12", "14", "16", "18",
         "19", "21", "23", "25", "27", "30", "32", "34", "36",
     }
+)
+
+
+# French racetrack sectors in wheel order (decision R24). They partition the wheel.
+EUROPEAN_SECTORS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "Voisins du Zéro",
+        ("22", "18", "29", "7", "28", "12", "35", "3", "26", "0", "32", "15", "19", "4", "21", "2", "25"),
+    ),
+    ("Tiers du Cylindre", ("27", "13", "36", "11", "30", "8", "23", "10", "5", "24", "16", "33")),
+    ("Orphelins", ("1", "20", "14", "31", "9", "17", "34", "6")),
 )
 
 
@@ -287,6 +300,7 @@ class GameRuleConfig(BaseModel):
             labels=labels,
             colours=colours,
             clockwise_order=order,
+            sectors=tuple(SectorDefinition(name=n, labels=p) for n, p in EUROPEAN_SECTORS),
         )
 
     @classmethod
@@ -300,3 +314,21 @@ class GameRuleConfig(BaseModel):
             colours=colours,
             clockwise_order=order,
         )
+
+
+def wheel_fingerprint(config: GameRuleConfig) -> str:
+    """Hash the physical wheel: labels, colours and clockwise order (decision R4).
+
+    Listing the same wheel from another first pocket gives the same hash; reversing it does not.
+    """
+    order = list(config.clockwise_order)
+    colours = dict(zip(config.labels, config.colours))
+    start = order.index(min(order))
+    ring = [[label, colours[label]] for label in order[start:] + order[:start]]
+    return hashlib.sha256(json.dumps(ring, separators=(",", ":")).encode()).hexdigest()
+
+
+def sectors_partition(config: GameRuleConfig) -> bool:
+    """Return whether the sectors cover every pocket exactly once."""
+    covered = [label for sector in config.sectors for label in sector.labels]
+    return len(covered) == len(config.labels) and set(covered) == set(config.labels)

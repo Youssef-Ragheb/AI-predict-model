@@ -49,3 +49,5 @@ uv run --no-sync pytest -v
 | Milestone | Command | Result |
 | :--- | :--- | :--- |
 | M1 | `python -m pytest -q` | 56 passed (52 + 4 in `test_badge_fixtures.py`). Two badge tests skip themselves if OpenCV is missing and one if RapidOCR is missing; none skipped here. |
+| M2 | `python -m pytest -q` | 122 passed, 0 skipped: 56 earlier + 22 migration, 7 wheel identity, 9 slot/correction, 28 prediction (leakage, immutability, process kill). Earlier tests unchanged. |
+| M2 speed | scratch benchmark, 100,000 scored spins in one session | record + score + predict p50 41.8, p95 48.4, max 73.4 ms (target p95 100). First prediction after start: 513 ms. |

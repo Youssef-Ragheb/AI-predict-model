@@ -29,6 +29,14 @@ class InvalidSessionTransitionError(ValueError):
     """Raised when an invalid session lifecycle transition is attempted."""
 
 
+class UnresolvedSlotError(ValueError):
+    """Raised when an earlier spin of the session has not been resolved yet."""
+
+
+class ConfirmationRequired(ValueError):
+    """Raised when an action needs explicit confirmation from the user."""
+
+
 @dataclass(frozen=True, slots=True)
 class Session:
     """Domain representation of a persisted roulette observation session."""
@@ -42,6 +50,8 @@ class Session:
     started_at: datetime | None = None
     paused_at: datetime | None = None
     closed_at: datetime | None = None
+    wheel_identity_id: int | None = None
+    game_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -129,7 +129,7 @@ Rules:
 - **slot_resolutions**: one per slot: `OUTCOME`, `MISSED` or `GAP` (an unknown number of missed spins). A gap takes a slot so that a voided prediction's target index is never reused.
 - **spin_outcomes**: as today; `sequence_index` must equal its slot.
 - **outcome_corrections**: outcome, old label, new label, reason, author, time, evidence. The current label is the latest correction.
-- **prediction_sets**: session, wheel, model version, target sequence index, watermark (last outcome id, last correction id), history hash, sample size, baseline, timing assurance, evidence status, limitations, predicted_at. Unique on (session, target index, model version, role), where role is `OFFICIAL` or `SHADOW`.
+- **prediction_sets**: session, wheel, model version, target sequence index, watermark (last slot resolution id, last correction id; the last outcome id is stored too), history hash, sample size, baseline, timing assurance, evidence status, limitations, predicted_at. Unique on (session, target index, model version, role), where role is `OFFICIAL` or `SHADOW`.
 - **predictions**: one row per target (`NUMBER_DISTRIBUTION`, `ODD_EVEN`, `WHEEL_SECTOR`).
 - **prediction_status_events**: `TARGET_MISSED`, `TARGET_GAP`, `SESSION_ENDED`. No event and no evaluation means `PENDING`.
 - **evaluations**: one original per prediction; **evaluation_revisions** hold later corrected scores.
@@ -363,7 +363,7 @@ Anything else shows `NO STATISTICALLY SUPPORTED EDGE`, with which conditions fai
 
 **R15 — Multiple testing.** Statistical Lab: one family per report, BY default, BH optional (D-09). Evidence: e-BH (R13). Promotion: Holm (R12). Circular dependence stays descriptive without a p-value.
 
-**R16 — Leakage.** Watermark = last outcome id and last correction id. Reads go through one repository method that takes a watermark; predictors receive data, never a database handle. History uses labels as corrected *at that time*. The history hash is stored and rechecked in replay. Imported data become available only from their import.
+**R16 — Leakage.** Watermark = last slot resolution id and last correction id (D-15); resolutions include outcomes, missed spins and gaps. Reads go through one repository method that takes a watermark; predictors receive data, never a database handle. History uses labels as corrected *at that time*. The history hash is stored and rechecked in replay. Imported data become available only from their import.
 
 **R17 — Training history.** All real outcomes of the wheel up to the watermark, across sessions, in event order. `synthetic_test` is excluded. The learning state is a cache: a checkpoint plus hash, rebuilt from the ledger if missing or wrong.
 

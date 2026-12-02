@@ -10,6 +10,7 @@ from .models import (
 from .wheels import (
     AMERICAN_CLOCKWISE_ORDER,
     EUROPEAN_CLOCKWISE_ORDER,
+    EUROPEAN_SECTORS,
     GameRuleConfig,
     Parity,
     Pocket,
@@ -19,13 +20,16 @@ from .wheels import (
     classify_parity,
     make_biased_wheel,
     make_fair_wheel,
+    sectors_partition,
     validate_probability_vector,
+    wheel_fingerprint,
 )
 
 __all__ = [
     "AMERICAN_CLOCKWISE_ORDER",
     "AuditEvent",
     "EUROPEAN_CLOCKWISE_ORDER",
+    "EUROPEAN_SECTORS",
     "GameRuleConfig",
     "InvalidSessionTransitionError",
     "Parity",
@@ -39,5 +43,7 @@ __all__ = [
     "classify_parity",
     "make_biased_wheel",
     "make_fair_wheel",
+    "sectors_partition",
     "validate_probability_vector",
+    "wheel_fingerprint",
 ]

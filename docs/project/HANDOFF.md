@@ -1,7 +1,7 @@
 # HANDOFF — Authoritative Current-State Checkpoint
 
 **Last Updated**: 2026-12-02  
-**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0 accepted, M1 closed, **M2 next** (`MILESTONE_PLAN.md`)  
+**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0 and M2 accepted, M1 closed (insufficient images), **M3 next** (`MILESTONE_PLAN.md`)  
 **Remote Repository**: `https://github.com/Youssef-Ragheb/AI-predict-model.git` (`origin/main`)  
 **Last Verified Commit**: the latest milestone commit on local branch `implementation`, based on `d8806f5` (`origin/phase3-m0-fixes`). Local `main` is `a00ac27`, `origin/main` is `f31ecbc`. `implementation` is not pushed.
 
@@ -20,14 +20,14 @@
   - Capture at 125% and 150% scale (100% verified on a test window in M1).
   - Real game screenshots: 4 supplied (`Roullet images/`: 0, 13, 22, 36; git-ignored by `*.png`). Exploratory read of hand-picked crops only; 33 numbers, transitions and repeats missing. Real-world OCR accuracy remains `UNVERIFIED`.
   - Phase 3 limitations: circular dependence is lag-1 only and has no p-value; runs and circular checks treat the supplied outcomes as one continuous sequence, so callers must not join sessions or gaps; the runs test drops zeros.
-  - Prediction tables do not yet enforce immutability, target-spin binding or duplicate prevention. The observation spike records one result repeatedly under pixel noise.
+  - The observation spike records one result repeatedly under pixel noise (M5).
   - Phase 2 spike packages (`mss`, `rapidocr`, `onnxruntime`, `opencv-python-headless`) not yet in `pyproject.toml` / `uv.lock`.
 - **PLANNED**:
   - Phase 2 Part B (full capture/OCR integration), Phase 4 (Prediction Engine), Phase 5 (Backtesting & Continuous Learning), Phase 6 (PySide6 UI), Phase 7 (QA & Release).
 
 ## 2. Exact Next Actions (In Order)
 
-1. Implement M2, then M3-M9 in dependency order, one local commit per accepted milestone.
+1. Implement M3, then M4-M9 in dependency order, one local commit per accepted milestone.
 2. **User input**: real images and recordings (X2), capture test at 125% and 150% scale, package approvals (X3).
 
 ## 3. What the Next Agent Must NOT Do Yet

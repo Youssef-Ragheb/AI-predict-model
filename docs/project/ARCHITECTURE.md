@@ -53,6 +53,6 @@ RapidOCR (ONNX Runtime CPU) ──► normalize_ocr_candidate (digits only)
 ## 3. Architectural Boundaries
 
 - Capture/OCR components must never directly mutate database tables or bypass `GameRuleConfig` validation.
-- **Not yet enforced**: `predictions` / `evaluations` have a `cutoff_outcome_id` column, but the schema accepts duplicates, wrong-spin evaluations and edits. Enforcement arrives with migration `0002_ledger` (M2).
+- **Enforced since M2** (`0002_ledger`): append-only triggers on 14 tables (UPDATE, DELETE and REPLACE), predictions only for the next open spin, evaluations only against their own target spin, slots reserved and resolved in order. The triggers protect connections opened by the application; `recursive_triggers` must be ON to stop REPLACE.
 - Storage uses standard SQL types today. The release target is SQLite only (R26), because append-only triggers and recovery are SQLite-specific.
 - The target architecture, data lifecycle and component boundaries are in `MILESTONE_PLAN.md` sections 3 and 4.

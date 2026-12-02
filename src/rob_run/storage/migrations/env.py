@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, event, pool
 
 from rob_run.storage.database import DatabaseConfig
 from rob_run.storage.orm import Base
@@ -11,9 +11,9 @@ from rob_run.storage.orm import Base
 config = context.config
 x_args = context.get_x_argument(as_dictionary=True)
 if "sqlalchemy.url" in x_args:
-    config.set_main_option("sqlalchemy.url", x_args["sqlalchemy.url"])
+    config.set_main_option("sqlalchemy.url", x_args["sqlalchemy.url"].replace("%", "%%"))
 elif not config.get_main_option("sqlalchemy.url"):
-    config.set_main_option("sqlalchemy.url", DatabaseConfig().url)
+    config.set_main_option("sqlalchemy.url", DatabaseConfig().url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 
@@ -37,8 +37,13 @@ def run_migrations_online() -> None:
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
+    # Real BEGIN/COMMIT around DDL, so an interrupted migration leaves the old schema intact.
+    event.listen(connectable, "connect", lambda dbapi, _: setattr(dbapi, "isolation_level", None))
+    event.listen(connectable, "begin", lambda conn: conn.exec_driver_sql("BEGIN IMMEDIATE"))
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection, target_metadata=target_metadata, transactional_ddl=True
+        )
         with context.begin_transaction():
             context.run_migrations()
 

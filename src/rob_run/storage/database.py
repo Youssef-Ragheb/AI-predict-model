@@ -8,7 +8,7 @@ import sqlite3
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import URL, Connection, Engine, create_engine, event
 from sqlalchemy.orm import Session as OrmSession, sessionmaker
 
 
@@ -19,6 +19,11 @@ def default_db_path() -> Path:
     return base / "RobRunIntelligence" / "data" / "rob_run.db"
 
 
+def _sqlite_url(path: Path) -> str:
+    # SQLAlchemy unquotes the path of a URL string, so special characters must be quoted here.
+    return URL.create("sqlite", database=path.as_posix()).render_as_string(hide_password=False)
+
+
 class DatabaseConfig:
     """Database connection configuration supporting SQLite (default) or PostgreSQL."""
 
@@ -26,7 +31,7 @@ class DatabaseConfig:
         if url is None:
             db_path = default_db_path()
             db_path.parent.mkdir(parents=True, exist_ok=True)
-            self.url = f"sqlite:///{db_path.as_posix()}"
+            self.url = _sqlite_url(db_path)
         else:
             self.url = url
 
@@ -34,16 +39,24 @@ class DatabaseConfig:
     def for_sqlite_path(cls, path: Path) -> DatabaseConfig:
         """Create a DatabaseConfig pointing at a specific SQLite file."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        return cls(url=f"sqlite:///{path.as_posix()}")
+        return cls(url=_sqlite_url(path))
 
 
 def _configure_sqlite_pragmas(dbapi_connection: object, _connection_record: object) -> None:
     if isinstance(dbapi_connection, sqlite3.Connection):
+        dbapi_connection.isolation_level = None  # SQLAlchemy emits BEGIN itself (see below)
         cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA busy_timeout=5000;")
         cursor.execute("PRAGMA journal_mode=WAL;")
-        cursor.execute("PRAGMA synchronous=NORMAL;")
+        cursor.execute("PRAGMA synchronous=FULL;")  # a saved prediction must survive power loss
         cursor.execute("PRAGMA foreign_keys=ON;")
+        cursor.execute("PRAGMA recursive_triggers=ON;")  # append-only triggers also stop REPLACE
         cursor.close()
+
+
+def _begin_sqlite(connection: Connection) -> None:
+    immediate = connection.get_execution_options().get("sqlite_immediate", False)
+    connection.exec_driver_sql("BEGIN IMMEDIATE" if immediate else "BEGIN")
 
 
 def create_db_engine(config: DatabaseConfig | None = None) -> Engine:
@@ -52,6 +65,7 @@ def create_db_engine(config: DatabaseConfig | None = None) -> Engine:
     engine = create_engine(cfg.url, future=True)
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", _configure_sqlite_pragmas)
+        event.listen(engine, "begin", _begin_sqlite)
     return engine
 
 
@@ -60,23 +74,26 @@ def create_session_factory(engine: Engine) -> sessionmaker[OrmSession]:
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
 
 
+def _alembic_config(cfg: DatabaseConfig) -> Config:
+    migrations_dir = Path(__file__).resolve().parent / "migrations"
+    alembic_cfg = Config()
+    # ConfigParser treats "%" as interpolation, so it must be doubled.
+    alembic_cfg.set_main_option("script_location", str(migrations_dir).replace("%", "%%"))
+    alembic_cfg.set_main_option("sqlalchemy.url", cfg.url.replace("%", "%%"))
+    return alembic_cfg
+
+
 def run_migrations(config: DatabaseConfig | None = None, revision: str = "head") -> None:
     """Apply Alembic migrations up to the target revision."""
     cfg = config or DatabaseConfig()
-    migrations_dir = Path(__file__).resolve().parent / "migrations"
-    alembic_cfg = Config()
-    alembic_cfg.set_main_option("script_location", str(migrations_dir))
-    alembic_cfg.set_main_option("sqlalchemy.url", cfg.url)
+    alembic_cfg = _alembic_config(cfg)
     command.upgrade(alembic_cfg, revision)
 
 
 def downgrade_migrations(config: DatabaseConfig | None = None, revision: str = "base") -> None:
     """Revert Alembic migrations down to the target revision."""
     cfg = config or DatabaseConfig()
-    migrations_dir = Path(__file__).resolve().parent / "migrations"
-    alembic_cfg = Config()
-    alembic_cfg.set_main_option("script_location", str(migrations_dir))
-    alembic_cfg.set_main_option("sqlalchemy.url", cfg.url)
+    alembic_cfg = _alembic_config(cfg)
     command.downgrade(alembic_cfg, revision)
 
 
