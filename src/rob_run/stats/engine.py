@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Sequence
+import math
+from typing import Literal, Sequence
 
 import numpy as np
+import scipy.special
 import scipy.stats
-from statsmodels.sandbox.stats.runs import runstest_1samp
 from statsmodels.stats.proportion import proportion_confint
 
 from rob_run.domain.models import SpinOutcome
@@ -93,7 +94,12 @@ class RollingWindowPoint:
 
 @dataclass(frozen=True, slots=True)
 class IndependenceReport:
-    """Sequential independence checks (Wald-Wolfowitz runs test and circular lag-1 correlation)."""
+    """Sequential independence checks.
+
+    ``runs_p_value`` is the exact conditional two-sided Wald-Wolfowitz p-value;
+    ``runs_z_stat`` is the descriptive normal score (continuity-corrected below 50 spins).
+    ``lag1_circular_wheel_corr`` is descriptive only and has no p-value.
+    """
 
     runs_z_stat: float | None
     runs_p_value: float | None
@@ -112,6 +118,7 @@ class StatisticalAnalysisReport:
     numbers: NumberFrequencyReport
     independence: IndependenceReport
     rolling_window: tuple[RollingWindowPoint, ...]
+    fdr_method: str
     raw_p_values: dict[str, float]
     fdr_adjusted_p_values: dict[str, float]
     hypothesis_family_description: str
@@ -177,7 +184,9 @@ def _compute_sector_items_raw(
     for sector in rule_config.sectors:
         sector_set = set(sector.labels)
         obs = sum(1 for lbl in labels if lbl in sector_set)
-        theo_p = float(sum(prob_by_label[lbl] for lbl in sector.labels))
+        theo_p = min(1.0, math.fsum(prob_by_label[lbl] for lbl in sector.labels))
+        if all(lbl in sector_set or prob_by_label[lbl] == 0.0 for lbl in wheel.labels):
+            theo_p = 1.0  # covers every reachable pocket: certain by definition
         pval = float(scipy.stats.binomtest(obs, total, p=theo_p).pvalue)
         items.append(
             SectorFrequencyItem(
@@ -195,20 +204,68 @@ def _compute_sector_items_raw(
 
 
 def _circular_lag1_correlation(angles: np.ndarray) -> float | None:
-    """Jammalamadaka-Sarma circular correlation coefficient for lag-1 wheel angles."""
+    """Signed lag-1 circular dependence in [-1, 1], invariant to the wheel start index.
+
+    Uses centred complex correlations of the unit vectors exp(i*angle), so no mean direction
+    is needed (it is undefined on a near-uniform wheel). Positive values mean the next spin
+    follows the previous one at some fixed pocket shift; negative values mean it mirrors it.
+    """
     if angles.size < 3:
         return None
-    x = angles[:-1]
-    y = angles[1:]
-    mean_x = float(np.arctan2(np.mean(np.sin(x)), np.mean(np.cos(x))))
-    mean_y = float(np.arctan2(np.mean(np.sin(y)), np.mean(np.cos(y))))
-    sin_x = np.sin(x - mean_x)
-    sin_y = np.sin(y - mean_y)
-    denom = float(np.sqrt(np.sum(sin_x ** 2) * np.sum(sin_y ** 2)))
+    x = np.exp(1j * angles[:-1])
+    y = np.exp(1j * angles[1:])
+    x = x - x.mean()
+    y = y - y.mean()
+    denom = float(np.sqrt(np.sum(np.abs(x) ** 2) * np.sum(np.abs(y) ** 2)))
     if denom <= 1e-12:
         return None
-    corr = float(np.sum(sin_x * sin_y) / denom)
-    return corr if np.isfinite(corr) else None
+    rotation = float(np.abs(np.sum(np.conj(x) * y)) / denom)
+    reflection = float(np.abs(np.sum(x * y)) / denom)
+    return min(rotation, 1.0) if rotation >= reflection else -min(reflection, 1.0)
+
+
+def _runs_test(binary: Sequence[int]) -> tuple[float, float]:
+    """Return (z, p): descriptive normal score and exact two-sided conditional runs p-value.
+
+    The exact null distribution of the run count, given the two totals, is summed over every
+    count no more likely than the observed one. The normal approximation fails badly when one
+    outcome is rare, so it is never used for the p-value.
+    """
+    n = len(binary)
+    n1 = sum(binary)
+    n0 = n - n1
+    observed = 1 + sum(a != b for a, b in zip(binary, binary[1:]))
+
+    mean = 2.0 * n1 * n0 / n + 1.0
+    variance = (mean - 1.0) * (mean - 2.0) / (n - 1.0)
+    deviation = observed - mean
+    if n < 50:
+        deviation = math.copysign(max(abs(deviation) - 0.5, 0.0), deviation)
+    z_stat = deviation / math.sqrt(variance)
+
+    def log_choose(total: int, k: np.ndarray) -> np.ndarray:
+        return (
+            scipy.special.gammaln(total + 1)
+            - scipy.special.gammaln(k + 1)
+            - scipy.special.gammaln(total - k + 1)
+        )
+
+    small = min(n1, n0)
+    k = np.arange(1, small + 1)
+    even_log = math.log(2.0) + log_choose(n1 - 1, k - 1) + log_choose(n0 - 1, k - 1)
+    runs = [2 * k]
+    logs = [even_log]
+    for larger, other in ((n1, n0), (n0, n1)):
+        # 2k+1 runs: k+1 blocks of one outcome around k blocks of the other.
+        odd_k = np.arange(1, min(larger - 1, other) + 1)
+        runs.append(2 * odd_k + 1)
+        logs.append(log_choose(larger - 1, odd_k) + log_choose(other - 1, odd_k - 1))
+    log_total = log_choose(n, np.array([n1]))[0]
+    pmf = np.zeros(2 * small + 2)
+    for run_counts, log_weights in zip(runs, logs):
+        np.add.at(pmf, run_counts, np.exp(log_weights - log_total))
+    p_value = float(np.sum(pmf[pmf <= pmf[observed] * (1.0 + 1e-7)]))
+    return z_stat, min(1.0, p_value)
 
 
 def _compute_independence(labels: Sequence[str], wheel: WheelSpec) -> IndependenceReport:
@@ -220,10 +277,7 @@ def _compute_independence(labels: Sequence[str], wheel: WheelSpec) -> Independen
     runs_z: float | None = None
     runs_p: float | None = None
     if len(binary_nz) >= 10 and len(set(binary_nz)) == 2:
-        z_stat, p_val = runstest_1samp(np.asarray(binary_nz, dtype=float), correction=True)
-        if np.isfinite(z_stat) and np.isfinite(p_val):
-            runs_z = float(z_stat)
-            runs_p = float(p_val)
+        runs_z, runs_p = _runs_test(binary_nz)
 
     pocket_count = len(wheel.clockwise_order)
     angles = np.array(
@@ -275,10 +329,13 @@ def analyze_outcomes(
     rolling_window_size: int = 20,
     monte_carlo_simulations: int = 2000,
     rng_seed: int = 42,
+    fdr_method: Literal["by", "bh"] = "by",
 ) -> StatisticalAnalysisReport:
     """Run a scientifically guarded statistical analysis on validated SpinOutcomes."""
     if not outcomes:
         raise ValueError("At least one SpinOutcome is required for statistical analysis.")
+    if fdr_method not in {"by", "bh"}:
+        raise ValueError("fdr_method must be 'by' (Benjamini-Yekutieli) or 'bh' (Benjamini-Hochberg).")
 
     wheel = rule_config.to_wheel_spec()
     labels = [o.label for o in outcomes]
@@ -296,7 +353,7 @@ def analyze_outcomes(
         counts[label_to_pos[lbl]] += 1
 
     fairness = chi_square_fairness(counts, wheel)
-    if total < 30:
+    if fairness.degrees_of_freedom == 0:
         adequacy = AsymptoticAdequacy.INSUFFICIENT_DATA
     elif not fairness.asymptotic_valid:
         adequacy = AsymptoticAdequacy.EXPLORATORY_SMALL_EXPECTED
@@ -309,7 +366,7 @@ def analyze_outcomes(
 
     probs_emp = counts / total
     ent = float(scipy.stats.entropy(probs_emp))
-    max_ent = float(np.log(pocket_count))
+    max_ent = float(np.log(np.count_nonzero(wheel.probabilities > 0.0)))
     ci_bounds = tuple(_wilson_ci(int(c), total) for c in counts)
     number_report = NumberFrequencyReport(
         labels=wheel.labels,
@@ -329,7 +386,9 @@ def analyze_outcomes(
     independence = _compute_independence(labels, wheel)
     rolling = _compute_rolling_window(labels, wheel, rolling_window_size)
 
-    # Single Benjamini-Hochberg family across all global & configured-sector tests (no double adjustment)
+    # Single FDR family across all global & configured-sector tests (no double adjustment).
+    # Default is Benjamini-Yekutieli ('by') because tests share the same spin sample and
+    # sector hypotheses may overlap (arbitrary dependence).
     raw_pvals: dict[str, float] = {"global_number_mc": mc_p}
     if parity_report.binomial_p_value_odd_vs_even is not None:
         raw_pvals["odd_vs_even_binomial"] = parity_report.binomial_p_value_odd_vs_even
@@ -338,7 +397,7 @@ def analyze_outcomes(
     for sec in raw_sectors:
         raw_pvals[f"sector:{sec.name}"] = sec.binomial_p_value
 
-    adj_vals = scipy.stats.false_discovery_control(list(raw_pvals.values()), method="bh")
+    adj_vals = scipy.stats.false_discovery_control(list(raw_pvals.values()), method=fdr_method)
     fdr_map = {k: float(v) for k, v in zip(raw_pvals.keys(), adj_vals)}
 
     sector_reports = tuple(
@@ -356,13 +415,22 @@ def analyze_outcomes(
         for sec in raw_sectors
     )
 
+    active_expected = [e for e, p in zip(fairness.expected_counts, wheel.probabilities) if p > 0.0]
+    min_active_expected = min(active_expected) if active_expected else 0.0
+
     limitations: list[str] = [
         "Statistical tests evaluate consistency with the configured theoretical baseline; low p-values do not automatically establish future predictability.",
-        "Asymptotic chi-square validity (all expected counts >= 5) is NOT a statistical power calculation; power requires specifying an effect size and alpha.",
+        "Asymptotic chi-square validity (all positive-probability expected counts >= 5) is NOT a statistical power calculation; power requires specifying an effect size and alpha.",
     ]
-    if adequacy is not AsymptoticAdequacy.ASYMPTOTIC_CHI_SQUARE_VALID:
+    if fdr_method == "bh":
         limitations.append(
-            f"At N={total}, minimum expected pocket count is {min(fairness.expected_counts):.2f} (< 5.0); rely on the Monte Carlo global p-value rather than asymptotic chi-square."
+            "Benjamini-Hochberg ('bh') assumes independence or PRDS; for overlapping sectors or tests on the same spin sample, prefer 'by' (Benjamini-Yekutieli)."
+        )
+    if adequacy is AsymptoticAdequacy.INSUFFICIENT_DATA:
+        limitations.append("Fewer than two positive-probability categories exist; chi-square goodness-of-fit is degenerate.")
+    elif adequacy is AsymptoticAdequacy.EXPLORATORY_SMALL_EXPECTED:
+        limitations.append(
+            f"At N={total}, minimum positive-probability expected count is {min_active_expected:.2f} (< 5.0); rely on the Monte Carlo global p-value rather than asymptotic chi-square."
         )
     if "synthetic_test" in sources and len(sources) > 1:
         limitations.append("WARNING: Dataset mixes synthetic_test data with other observation sources.")
@@ -378,10 +446,11 @@ def analyze_outcomes(
         numbers=number_report,
         independence=independence,
         rolling_window=rolling,
+        fdr_method=fdr_method,
         raw_p_values=raw_pvals,
         fdr_adjusted_p_values=fdr_map,
         hypothesis_family_description=(
-            "Single Benjamini-Hochberg FDR family over: global_number_mc, "
+            f"Single {fdr_method.upper()} FDR family over: global_number_mc, "
             "odd_vs_even_binomial (if defined), odd_even_runs (if defined), "
             "and each configured sector binomial test."
         ),

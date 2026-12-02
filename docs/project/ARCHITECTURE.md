@@ -23,7 +23,7 @@ This document describes the **currently implemented** architecture (`src/rob_run
 
 ### `rob_run.stats` (`bias.py`, `engine.py`)
 - **`bias.py`** *(adapted from MIT `Roulette-Analytics-Lab`)*: `chi_square_fairness`, `monte_carlo_global_pvalue`, `max_count_test` (with valid union-bound for non-uniform wheels), `dirichlet_posterior`, `simulate_spin_counts`.
-- **`engine.py`**: `analyze_outcomes` computing number frequencies, Odd/Even/Zero (`0`/`00` excluded), configured wheel-sector frequencies, rolling windows, Wald-Wolfowitz runs test, Jammalamadaka-Sarma circular lag-1 wheel correlation, Wilson 95% CIs, single-pass Benjamini-Hochberg FDR (`raw_p_values` + `fdr_adjusted_p_values`), `AsymptoticAdequacy`, and scientific `limitations`.
+- **`engine.py`**: `analyze_outcomes` computing number frequencies, Odd/Even/Zero (`0`/`00` excluded), configured wheel-sector frequencies, rolling windows, exact conditional Wald-Wolfowitz runs test, centred-complex lag-1 circular dependence (descriptive, no p-value), Wilson 95% CIs, single-pass Benjamini-Yekutieli (`by` default) / Benjamini-Hochberg (`bh` optional) FDR (`raw_p_values` + `fdr_adjusted_p_values`), expected-frequency `AsymptoticAdequacy`, and scientific `limitations`.
 
 ---
 

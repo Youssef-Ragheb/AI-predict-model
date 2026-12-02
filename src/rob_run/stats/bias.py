@@ -85,27 +85,57 @@ def _validated_rng(rng: np.random.Generator) -> np.random.Generator:
     return rng
 
 
+def _active_support_mask(values: NDArray[np.int64], wheel: WheelSpec) -> NDArray[np.bool_]:
+    """Validate zero-probability categories and return mask of positive-probability pockets."""
+    support_mask = wheel.probabilities > 0.0
+    if np.any(values[~support_mask] > 0):
+        bad_labels = [lbl for lbl, count, ok in zip(wheel.labels, values, support_mask) if not ok and count > 0]
+        raise ValueError(
+            f"Observed positive counts in zero-probability pocket(s): {bad_labels}"
+        )
+    return support_mask
+
+
 def chi_square_fairness(counts: ArrayLike, wheel: WheelSpec) -> FairnessResult:
     """Test whether pocket counts fit the configured wheel probability baseline."""
     wheel = _validated_wheel(wheel)
     values = _validated_counts(counts, len(wheel.labels))
+    support_mask = _active_support_mask(values, wheel)
+    support_count = int(np.count_nonzero(support_mask))
     total = int(values.sum())
     expected = total * wheel.probabilities
-    chi_square = scipy.stats.chisquare(values, expected)
-    residuals = (values - expected) / np.sqrt(expected)
-    asymptotic_valid = bool(np.all(expected >= 5.0))
+
+    if support_count < 2:
+        return FairnessResult(
+            statistic=0.0,
+            p_value=1.0,
+            degrees_of_freedom=0,
+            expected_counts=tuple(float(v) for v in expected),
+            pearson_residuals=tuple(0.0 for _ in wheel.labels),
+            cramers_v=0.0,
+            asymptotic_valid=False,
+            warning="Fewer than two positive-probability pockets; chi-square test is degenerate.",
+        )
+
+    active_values = values[support_mask]
+    active_expected = expected[support_mask]
+    chi_square = scipy.stats.chisquare(active_values, active_expected)
+    residuals = np.zeros(len(wheel.labels), dtype=float)
+    residuals[support_mask] = (active_values - active_expected) / np.sqrt(active_expected)
+    dof = support_count - 1
+    asymptotic_valid = bool(np.all(active_expected >= 5.0))
     warning = (
         None
         if asymptotic_valid
-        else "Expected counts below five make the asymptotic chi-square p-value unreliable; use the Monte Carlo global p-value."
+        else "Expected counts below five in positive-probability pockets make the asymptotic chi-square p-value unreliable; use the Monte Carlo global p-value."
     )
     return FairnessResult(
         statistic=float(chi_square.statistic),
         p_value=float(chi_square.pvalue),
-        degrees_of_freedom=len(wheel.labels) - 1,
+        degrees_of_freedom=dof,
         expected_counts=tuple(float(v) for v in expected),
         pearson_residuals=tuple(float(v) for v in residuals),
-        cramers_v=float(np.sqrt(chi_square.statistic / (total * max(1, len(wheel.labels) - 1)))),
+        cramers_v=float(np.sqrt(chi_square.statistic / (total * dof))),
         asymptotic_valid=asymptotic_valid,
         warning=warning,
     )
@@ -120,14 +150,21 @@ def monte_carlo_global_pvalue(
     """Estimate the global chi-square p-value via Monte Carlo with add-one correction."""
     wheel = _validated_wheel(wheel)
     values = _validated_counts(counts, len(wheel.labels))
+    support_mask = _active_support_mask(values, wheel)
     simulations = _validated_simulations(simulations)
     rng = _validated_rng(rng)
+    if int(np.count_nonzero(support_mask)) < 2:
+        return 1.0
     total = int(values.sum())
-    expected = total * wheel.probabilities
-    observed_statistic = float(np.sum((values - expected) ** 2 / expected))
-    samples = rng.multinomial(total, wheel.probabilities, size=simulations)
-    simulated_statistics = np.sum((samples - expected) ** 2 / expected, axis=1)
-    return float((1 + np.count_nonzero(simulated_statistics >= observed_statistic)) / (simulations + 1))
+    active_values = values[support_mask]
+    active_expected = total * wheel.probabilities[support_mask]
+    observed_statistic = float(np.sum((active_values - active_expected) ** 2 / active_expected))
+    samples = rng.multinomial(total, wheel.probabilities, size=simulations)[:, support_mask]
+    simulated_statistics = np.sum((samples - active_expected) ** 2 / active_expected, axis=1)
+    # Equal statistics can differ by rounding when summed in a different pocket order;
+    # without a tolerance those ties are dropped and the p-value is biased low.
+    tie_floor = observed_statistic - 1e-9 * max(1.0, observed_statistic)
+    return float((1 + np.count_nonzero(simulated_statistics >= tie_floor)) / (simulations + 1))
 
 
 def max_count_test(
@@ -139,10 +176,10 @@ def max_count_test(
     """Correct a hottest-pocket test for selecting that pocket after observing data."""
     wheel = _validated_wheel(wheel)
     values = _validated_counts(counts, len(wheel.labels))
+    _ = _active_support_mask(values, wheel)
     simulations = _validated_simulations(simulations)
     rng = _validated_rng(rng)
     total = int(values.sum())
-    pocket_count = len(wheel.labels)
     observed_max = int(values.max())
     max_idx = int(np.argmax(values))
     naive_p_value = float(scipy.stats.binom.sf(observed_max - 1, total, float(wheel.probabilities[max_idx])))
