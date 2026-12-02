@@ -5,9 +5,15 @@ from __future__ import annotations
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from rob_run.storage.database import DatabaseConfig
 from rob_run.storage.orm import Base
 
 config = context.config
+x_args = context.get_x_argument(as_dictionary=True)
+if "sqlalchemy.url" in x_args:
+    config.set_main_option("sqlalchemy.url", x_args["sqlalchemy.url"])
+elif not config.get_main_option("sqlalchemy.url"):
+    config.set_main_option("sqlalchemy.url", DatabaseConfig().url)
 target_metadata = Base.metadata
 
 
