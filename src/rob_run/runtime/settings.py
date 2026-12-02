@@ -19,6 +19,7 @@ class Settings(BaseModel):
     rolling_window: int = Field(default=100, ge=10, le=5000)
     fdr_method: str = Field(default="by", pattern="^(by|bh)$")
     auto_generate: bool = False
+    toggle_key: bool = True  # Insert shows and hides the window
 
 
 def load_settings(path: Path) -> tuple[Settings, str | None]:

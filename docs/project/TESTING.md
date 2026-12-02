@@ -2,8 +2,11 @@
 
 ## 1. Environment & Reproducibility Status
 
+> [!NOTE]
+> **Since 2026-12-03 (D-28)** every dependency is declared in `pyproject.toml` and `uv.lock`: `uv sync` alone reproduces the environment, and `uv run --no-sync pytest -q` runs all tests. Step 2 below is no longer needed and the OpenCV conflict is gone. UI tests set `QT_QPA_PLATFORM=offscreen` themselves. The paragraphs below describe the earlier state.
+
 > [!WARNING]
-> **Dependency Reproducibility**: `pyproject.toml` and `uv.lock` declare Phase 1 + Phase 3 dependencies (`alembic`, `numpy`, `pydantic`, `SQLAlchemy`, `scipy`, `statsmodels`, `pytest`). A fresh `uv sync --python 3.13` reproduces the **46 Phase 1 + Phase 3 tests** (`test_wheels`, `test_rules`, `test_storage`, `test_sessions`, `test_stats`). Reproducing all **52 tests** (including the 6 Phase 2 spike tests) requires the additional `uv pip install` step below until Phase 2 integration is approved.
+> **Dependency Reproducibility (historical)**: `pyproject.toml` and `uv.lock` declared Phase 1 + Phase 3 dependencies (`alembic`, `numpy`, `pydantic`, `SQLAlchemy`, `scipy`, `statsmodels`, `pytest`). A fresh `uv sync --python 3.13` reproduces the **46 Phase 1 + Phase 3 tests** (`test_wheels`, `test_rules`, `test_storage`, `test_sessions`, `test_stats`). Reproducing all **52 tests** (including the 6 Phase 2 spike tests) requires the additional `uv pip install` step below until Phase 2 integration is approved.
 
 Virtual environment and cache live outside OneDrive on `M:` to prevent sync locks and conserve `C:` disk space:
 
@@ -64,3 +67,23 @@ uv run --no-sync pytest -v
 | Groundwork for M8 | `python -m pytest -q tests/test_runtime.py` | 31 passed: single instance, forced kill, upgrade with safety backup, failed upgrade, damaged database kept, restore round trip, five kinds of bad backup refused with the database untouched, failure during the swap, rotation of 14 automatic backups, settings, diagnostics without paths or results, CSV import. |
 | Groundwork for M5a | `python -m pytest -q tests/test_observation.py tests/test_phase2_e2e.py` | 65 passed: round detection (20 noise seeds, hidden badge, repeats, change without clear, outage), 14 acceptance rules, review order, validation gate, permission gate, 300-round recorded sequences with zero lost or duplicated rounds. All frames here are simulated readings or synthetic images; **no real image was read**. |
 | All | `python -m pytest -q` (2026-12-03) | **325 passed, 0 skipped** (231 s). `tests/test_phase2_e2e.py` was rewritten as planned for M5: the old version wrote `ocr_auto` rows straight into the tables, which the database now refuses. `tests/test_migrations.py` gained the new tables and triggers. No test was weakened. |
+| OCR pipeline | `python -m pytest -q tests/test_ocr_pipeline.py` | 13 passed: the four real training crops read with their colour; empty tables are not badges; the model loads from disk with the network blocked; frames to ledger with confirmation; screenshot import; recording frames; validation counts only unseen, distinct, labelled images; 300 drawn images without a false accept switch unattended reading on. **Drawn images are not real evidence**; the real 300-image validation is the Product Owner's. |
+| Interface (M4, M8, M5a screens) | `python -m pytest -q tests/test_ui.py` | 23 passed, offscreen: all 14 screens open; predict, record, score; second prediction refused; automatic prediction; missed spin; correction keeps the original; close with a pending prediction; restart pauses and resume asks; ROI screen reads, saves, validates; screenshots wait for confirmation and block predictions; a recording plays into the Review Queue; live capture stays off even with a recorded permission; CSV import and Statistical Lab; backtest stored as exploratory; training needs data, can be cancelled, never promotes; challenger in shadow, early look and promotion refused; backup, restore, check, export, diagnostics; unusable database leaves only restore; second copy refuses to start; settings. |
+| All | `python -m pytest -q` (2026-12-03) | **361 passed, 0 skipped** (306 s). No test was weakened. |
+| Packaged build | `packaging\build.ps1` | PyInstaller 6.22.3 one-folder build: 474 MB, 1515 files, at `M:\rob-run-build\dist\RobRunIntelligence`. `RobRunIntelligence.exe --self-test`: **PASSED** on the development machine (database created, 14 screens opened, 3 forecasts saved and scored, drawn badge read, backup verified, clean shutdown). Launched for real with its data folder redirected: window after 4.7 s on first start, 251 MB idle, a second copy shows a message and exits with code 1, Insert hides and shows the window, closing exits with code 0. |
+| Interface speed | scratch benchmark, 100,000 scored outcomes in one session, offscreen | **Not completed.** The run was stopped after 8 minutes without output, so at least one screen is far too slow at this size; which one is not yet known. Start to usable (target 5 s) and UI stall (target 100 ms) are therefore **unmeasured at scale**. With a few hundred results every screen responds at once. |
+
+## 5. M9: what was and was not checked (2026-12-03)
+
+| Item (plan sections 9 and 12) | Status |
+| :--- | :--- |
+| Packaged program starts and passes its self-test on the development machine | **Checked** |
+| Runs on a clean Windows 10 account or machine | **Not checked** (needs the Product Owner, X7) |
+| Network disabled | **Checked for the OCR model load** (test blocks sockets); the program contains no network call of its own |
+| Upgrade from every earlier revision; failed upgrade; kill during write | **Checked** (`test_migrations.py`, `test_runtime.py`, `test_prediction.py`) |
+| Kill during migration or training; disk full; read-only folder; clock moved back | **Not checked** |
+| 8-hour soak, memory growth | **Not checked** |
+| Capture latency, CPU and memory while capturing | **Not checked** (live capture is off) |
+| Display scale 125% and 150% | **Not checked** |
+| OCR accuracy on real, unseen images; real "no badge" frames | **Not checked** (4 training crops only) |
+| All 15 workflow steps | Steps with manual entry, screenshots, recordings, CSV: **checked by the UI tests**; live steps: **not checked** |

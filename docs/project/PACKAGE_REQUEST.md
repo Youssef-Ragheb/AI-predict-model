@@ -1,6 +1,6 @@
 # Package approval request (2026-12-03)
 
-**For**: Product Owner. **Status**: waiting for your answer. Nothing below has been installed or added to `pyproject.toml`.
+**For**: Product Owner. **Status**: **approved in full on 2026-12-03** and carried out (D-28): packages 1-4 and 6 are in `pyproject.toml` and `uv.lock`, package 5 (`opencv-python`) is removed. The text below is the request as it was made.
 
 Everything that can be built without new packages is built and tested (M0-M3, M6, M7, and the package-free parts of M5a and M8). The remaining work needs the packages below. All are free and open source, run offline, and resolve as Windows wheels for Python 3.13 (checked with a dry run on 2026-12-03; nothing was installed).
 

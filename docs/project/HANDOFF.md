@@ -1,9 +1,9 @@
 # HANDOFF — Authoritative Current-State Checkpoint
 
-**Last Updated**: 2026-12-02  
-**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0, M2, M3, M6 and M7 accepted, M1 closed (insufficient images). Package-free parts of M5a and M8 are built and tested. **Blocked on package approval (X3)** for M4, the rest of M5a and M8, and M9 (`MILESTONE_PLAN.md`)  
+**Last Updated**: 2026-12-03  
+**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0, M2, M3, M6 and M7 accepted, M1 closed (insufficient images). Packages approved and installed (2026-12-03). **M4, M5a, M8 and M9 are built and pass their automated tests but are NOT accepted and NOT committed**: each has acceptance steps only the Product Owner can do (section 2). M5b (live capture) stays off  
 **Remote Repository**: `https://github.com/Youssef-Ragheb/AI-predict-model.git` (`origin/main`)  
-**Last Verified Commit**: the latest milestone commit on local branch `implementation`, based on `d8806f5` (`origin/phase3-m0-fixes`). Local `main` is `a00ac27`, `origin/main` is `f31ecbc`. `implementation` is not pushed.
+**Last Verified Commit**: `92a5866` (M6 and M7) on local branch `implementation`; everything since is uncommitted working-tree changes. The branch is based on `d8806f5` (`origin/phase3-m0-fixes`). Local `main` is `a00ac27`, `origin/main` is `f31ecbc`. `implementation` is not pushed.
 
 ---
 
@@ -27,16 +27,33 @@
 
 ## 2. Exact Next Actions (In Order)
 
-1. **Product Owner**: approve or reject the packages in `docs/project/PACKAGE_REQUEST.md`.
-2. After approval: M4 (screens), rest of M5a (OCR engine, frame sources, ROI and review screens), M8, M9.
-3. **User input**: real images and recordings (X2), capture test at 125% and 150% scale.
-4. Schema head is `0005_observation`; 325 tests pass (`TESTING.md`).
+1. **Product Owner walkthrough** (M4 and M8 acceptance): start `M:\rob-run-build\dist\RobRunIntelligence\RobRunIntelligence.exe`; 20 manual spins, one missed spin, one correction, a restart; open all 14 screens (`docs/user/USER_GUIDE.md`). Then say whether to commit.
+2. **Product Owner, real images** (M5a acceptance): at least 300 labelled screenshots that the badge position was never tuned on, and two recordings (`docs/user/PHYSICAL_TESTS.md`). Until they pass on the ROI screen, every reading needs confirmation. No real image has been read by the finished pipeline except the four training crops.
+3. **Product Owner, clean Windows 10 account** (M9 acceptance): copy the program folder, run the self-test and the walkthrough (`docs/user/INSTALL.md`). The build was self-tested only on the development machine.
+4. **Product Owner, capture permission** (M5b): state explicitly that capturing the game is permitted and on what basis. Only then may `LIVE_CAPTURE_AVAILABLE` be set and the live path be tested (100 supervised rounds).
+5. **Not done in M9** (`TESTING.md` section 5): 8-hour soak, disk-full, read-only folder, clock moved back, kill during migration or training, 125% and 150% display scale, capture CPU and memory.
+6. Schema head is `0005_observation`; 361 tests pass (`TESTING.md`). Dependencies are in `pyproject.toml` and `uv.lock`; `uv sync` reproduces the environment.
 
 ## 3. What the Next Agent Must NOT Do Yet
 
-- **Do NOT** push, merge into `main`, or install a package without Product Owner approval.
+- **Do NOT** push, merge into `main`, or install a further package without Product Owner approval.
+- **Do NOT** commit M4, M5a, M8 or M9 until the Product Owner's acceptance steps pass or the Product Owner says to commit.
 - **Do NOT** restore or recreate `docs.rar` / `docs.zip`.
 - **Do NOT** enable production live capture until permission is confirmed (`capture/permission.py`: `LIVE_CAPTURE_AVAILABLE` stays `False`).
 - **Do NOT** let an OCR reading be recorded without the user's confirmation until 300 unseen real images show zero false accepts.
 - **Do NOT** claim live screen capture or real-world OCR accuracy is verified.
 - **Do NOT** mix `synthetic_test` outcomes with real observations.
+
+## Interface, observation pipeline and packaging (2026-12-03): built, automated tests pass, acceptance open
+- **Packages**: approved by the Product Owner on 2026-12-03 ("yes make it work and download them"); installed and locked (D-28). `opencv-python` removed, which ends the OpenCV conflict (L12).
+- **M4 + M8**: `app.py`, `ui/` with all 14 screens, `reporting/queries.py`. Offscreen tests drive every screen (23 tests in `tests/test_ui.py`).
+- **M5a**: `ocr/reader.py`, `capture/{sources,pipeline}.py`, ROI and Review Queue screens, screenshot-folder and recording sources. Live source exists but cannot start (`LIVE_CAPTURE_AVAILABLE = False` plus the database trigger).
+- **M9**: `packaging/` (PyInstaller one-folder build, 474 MB, 1515 files), `--self-test`, `docs/user/{INSTALL,USER_GUIDE,RECOVERY}.md`, licence table in `THIRD_PARTY_NOTICES.md`.
+- **Found while testing**: the Champion screen named a new wheel's model "default model" (fixed); a trained calibrated model was not offered as a challenger (fixed, `ModelInfo.trained` now comes from training runs).
+- **Limits**: see `TESTING.md` section 5. The verdict for hand-entered forecasts is labelled `SELF_REPORTED`; with live capture off, every forecast in this build is self-reported.
+
+## 2026-12-03, later the same day
+- **ROB RUN's EULA forbids automated recording** (D-33): M5b is closed for this game unless Kefir approves in writing. Recommend manual entry.
+- **Insert key** hides and shows the window (D-34); tested on the packaged program.
+- **Committed and pushed** `implementation` at the Product Owner's request (D-35). The acceptance steps in section 2 are still open; the line above saying "NOT committed" is superseded.
+- **Open defect**: the interface was not measurable with 100,000 results (`TESTING.md` section 4, "Interface speed"). Find the slow screen before anyone relies on large histories.

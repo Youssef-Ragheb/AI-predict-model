@@ -11,7 +11,9 @@ from rob_run.learning import champion
 from rob_run.learning.drift import DriftMonitor
 from rob_run.learning.registry import load_model
 from rob_run.learning.training import wheel_config
+from rob_run.learning.registry import register
 from rob_run.prediction.history import Followed, current_watermark, last_wheel_correction
+from rob_run.prediction.predictors import PREDICTORS
 from rob_run.prediction.service import NO_EDGE, PredictionService, PredictionSet
 from rob_run.storage.orm import DriftEventRow, ModelVersionRow, ShadowComparisonRow
 from rob_run.storage.repositories import SqlAlchemyUnitOfWork
@@ -75,6 +77,17 @@ class LearningService:
         """Return the champion's model version id."""
         with SqlAlchemyUnitOfWork(self._factory) as uow:
             result = champion.champion_id(uow.db, wheel_identity_id)
+            uow.commit()
+            return result
+
+    def version_for(self, wheel_identity_id: int, model_name: str) -> int:
+        """Return the version id of a built-in model with its default settings, registering it once."""
+        cls = PREDICTORS.get(model_name)
+        if cls is None:
+            raise LookupError(f"Unknown model '{model_name}'.")
+        with SqlAlchemyUnitOfWork(self._factory) as uow:
+            wheel = wheel_config(uow.db, wheel_identity_id).to_wheel_spec()
+            result = register(uow.db, cls(wheel)).id
             uow.commit()
             return result
 

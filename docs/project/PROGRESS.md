@@ -87,3 +87,11 @@
 - **M8 parts**: startup and shutdown (`runtime/`), single-instance lock, integrity checks, backup and restore (D-27), settings, logs, diagnostics bundle, CSV import, pause/resume with missed-spin prompt. Screens are missing (need PySide6).
 - **M5a parts**: migration `0005_observation`; round detector; acceptance rules; observation ledger and review queue (D-24, D-25); validation gate and capture permission (D-26). Missing: OCR engine, frame sources, ROI and review screens (need package approval), and real images.
 - **Found by tests**: a badge hidden for three frames produced a second sighting of the same number; it is now always held for review (D-25).
+
+## M4, M5a, M8, M9 (2026-12-03): built and tested automatically; acceptance open; not committed
+- **Approval**: the Product Owner approved every package in `PACKAGE_REQUEST.md` and asked for the screens (D-28).
+- **Done**: OCR reader and frame sources; observation pipeline with validation on a folder; all 14 screens, main window and entry point; reporting queries; self-test; PyInstaller build; install, user and recovery guides; licence table.
+- **Evidence**: `python -m pytest -q` -> 361 passed, 0 skipped (306 s). `packaging\build.ps1` -> build of 474 MB, self-test `RESULT: PASSED`.
+- **Failed attempts and fixes**: a new UI test expected the source name `ocr_reviewed`, the ledger's name is `manual_review` (test corrected, code unchanged); the Champion screen read the model list before the default model was registered (fixed); trained calibrated models were not offered as challengers (fixed). A process-kill test (`test_kill_loses_no_committed_row_and_leaves_no_half_step`) failed once in the full run: it killed its worker a fixed 1.5-2.1 s after launch, but importing the models now takes about 2 s. It now waits for the worker's first committed step and then kills it (stricter; 6 of 6 runs passed).
+- **Blockers (all external)**: Product Owner walkthrough (M4, M8); 300 unseen real images and recordings (M5a); clean Windows 10 account (M9); capture permission (M5b).
+- **Not done**: listed in `TESTING.md` section 5.

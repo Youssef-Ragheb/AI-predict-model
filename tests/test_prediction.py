@@ -383,16 +383,19 @@ def test_kill_loses_no_committed_row_and_leaves_no_half_step(ledger):
     ledger.engine.dispose()
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
     reported = []
-    for delay in (1.5, 1.7, 2.1):
+    # The delay counts from the worker's first committed step, not from process start: importing the
+    # models takes about 2 s, so a fixed delay from start could kill the worker before it did any work.
+    for delay in (0.2, 0.35, 0.6):
         # after a kill a prediction may be pending: finish it so the worker can continue
         if ledger.rows("SELECT count(*) FROM prediction_sets")[0][0] != ledger.rows("SELECT count(*) FROM spin_outcomes")[0][0]:
             reported.append(("O", ledger.sessions.record_manual_spin(s.id, "0").id))
         proc = subprocess.Popen(
             [sys.executable, "-c", WORKER, str(ledger.path), str(s.id)], stdout=subprocess.PIPE, text=True, env=env
         )
+        first = proc.stdout.readline()
         time.sleep(delay)
         proc.send_signal(signal.SIGTERM)  # TerminateProcess on Windows: no cleanup code runs
-        out, _ = proc.communicate()
+        out = first + proc.communicate()[0]
         reported += [(x.split()[0], int(x.split()[1])) for x in out.splitlines() if len(x.split()) == 2]
     con = sqlite3.connect(ledger.path)
     assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)

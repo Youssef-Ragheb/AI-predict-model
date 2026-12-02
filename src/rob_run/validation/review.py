@@ -105,6 +105,33 @@ class ObservationService:
             uow.commit()
             return row.id
 
+    def roi_profiles(self) -> list[tuple[int, str, str]]:
+        """Return (id, name, game) of every stored badge position, newest first."""
+        with SqlAlchemyUnitOfWork(self._factory, read_only=True) as uow:
+            rows = uow.db.scalars(select(RoiProfileRow).order_by(RoiProfileRow.id.desc()))
+            return [(row.id, row.name, row.game_name) for row in rows]
+
+    def roi_profile(self, roi_profile_id: int) -> dict[str, Any]:
+        """Return the stored parameters of a badge position."""
+        with SqlAlchemyUnitOfWork(self._factory, read_only=True) as uow:
+            row = uow.db.get(RoiProfileRow, roi_profile_id)
+            if row is None:
+                raise LookupError(f"Badge position {roi_profile_id} not found.")
+            return dict(row.params_json)
+
+    def latest_validation(self, roi_profile_id: int) -> tuple[int, int, bool] | None:
+        """Return (images, wrongly accepted, unattended reading allowed) of the latest validation."""
+        with SqlAlchemyUnitOfWork(self._factory, read_only=True) as uow:
+            latest = uow.db.scalar(
+                select(OcrValidationRunRow)
+                .where(OcrValidationRunRow.roi_profile_id == roi_profile_id)
+                .order_by(OcrValidationRunRow.id.desc())
+                .limit(1)
+            )
+            if latest is None:
+                return None
+            return latest.images, latest.false_accepts, auto_accept_allowed(uow.db, roi_profile_id)
+
     def record_validation(
         self,
         roi_profile_id: int,
