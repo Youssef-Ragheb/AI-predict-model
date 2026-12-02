@@ -23,7 +23,7 @@ uv run --no-sync pytest -v
 > [!IMPORTANT]
 > `M:\venvs\rob-run-intelligence` is the only valid environment. The `.venv` folder inside the repository is a stale Phase 1 leftover without `scipy`; do not use it, and set both variables above in every new shell so `uv` does not recreate or pick it up.
 >
-> **Known issue (assigned to M5)**: the spike environment holds both `opencv-python` (pulled in by `rapidocr`) and `opencv-python-headless`, which overwrite each other. Phase 3 does not import OpenCV, so M0 left it unchanged.
+> **Known issue (assigned to M5)**: the spike environment holds both `opencv-python` and `opencv-python-headless`, which overwrite each other. `rapidocr` requires only the headless package; `opencv-python` was requested separately. Phase 3 does not import OpenCV, so M0 left it unchanged.
 
 ## 2. Observed Test Results
 
@@ -37,9 +37,9 @@ uv run --no-sync pytest -v
 
 | Area | Status | Evidence / Notes |
 | :--- | :--- | :--- |
-| Domain, Storage, Sessions | **VERIFIED** | 20 tests pass; missing `downgrade`, unique-seq, and `RESTRICT` delete tests noted in `HANDOFF.md`. |
+| Domain, Storage, Sessions | **VERIFIED** | 22 tests pass, including `downgrade`, unique-sequence and `RESTRICT` delete tests. |
 | OCR Pipeline (Synthetic 114-image A/B) | **REPORTED (Synthetic)** | `%TEMP%\rob_run_ocr_dataset\ocr_ab_results.json`; `295.21 ms` mean CPU latency exceeds `<50 ms` target. |
-| OCR Pipeline (Real Game UI) | **UNVERIFIED** | No real game screenshots tested yet. |
+| OCR Pipeline (Real Game UI) | **UNVERIFIED** | 4 real screenshots read exploratorily (see `PROGRESS.md`); no held-out set, 33 of 37 numbers missing. |
 | Capture DPI, Monitor Enum, ROI Bounds | **VERIFIED** | `per_monitor_v1`, `1` monitor (`1920x1080`), `validate_capture_region` tested. |
 | Actual `mss` Screenshot Capture (`BitBlt`) | **NOT VERIFIED / BLOCKED** | `WinError 5: Access is denied` in headless shell. |
 | Interactive Capture Latency | **NOT MEASURED** | Blocked by `WinError 5`. |

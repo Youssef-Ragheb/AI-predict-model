@@ -26,7 +26,7 @@
   - Real offline game screenshots (**UNVERIFIED**).
   - Phase 2 spike dependencies are not yet declared in `pyproject.toml` / `uv.lock`.
 
-## Phase 3 — Statistical Analysis Engine (VERIFIED)
+## Phase 3 — Statistical Analysis Engine (M0 corrections done; awaiting sign-off)
 - **Dependencies Added (`pyproject.toml` + `uv.lock`)**: `scipy==1.18.1`, `statsmodels==0.15.0` (pulls `pandas==3.1.2`).
 - **Incremental Phase 1 Fixes**:
   - Added `downgrade_migrations()` to `src/rob_run/storage/database.py` and 2 missing integrity tests (`test_alembic_downgrade_and_reupgrade`, `test_unique_sequence_index_and_restrict_delete`) to `tests/test_storage.py`.
@@ -34,4 +34,24 @@
 - **Implemented (`src/rob_run/stats/`)**:
   - `bias.py`: Adapted from MIT `Roulette-Analytics-Lab` (`statistics.py` @ `288497a`) for `chi_square_fairness`, `monte_carlo_global_pvalue`, `max_count_test`, `dirichlet_posterior`, `simulate_spin_counts`.
   - `engine.py`: `analyze_outcomes` computing number frequencies, Odd/Even/Zero (`0`/`00` excluded), configurable wheel-sector frequencies, rolling-window stats, Wald-Wolfowitz runs test + lag-1 autocorrelation, Wilson 95% CIs, Benjamini-Hochberg FDR, sample-size tiers, and scientific limitations.
-- **Verified**: `uv run --no-sync pytest -v` passed **34 / 34** tests (`4.46s`, `0` skipped), including Phase 3 review fixes (`AsymptoticAdequacy`, single-pass BH-FDR with `raw_p_values`, circular lag-1 correlation, union-bound max-count for non-uniform wheels, and independent known-answer tests).
+- **Verified**: `uv run --no-sync pytest -v` passed **37 / 37** tests (`4.27s`, `0` skipped), including all Phase 3 review fixes (`AsymptoticAdequacy` based purely on positive-probability expected frequencies without `N<30` cutoff, structural zero-probability filtering & validation error, default **BY** FDR under arbitrary/overlapping dependence, circular lag-1 correlation, and union-bound max-count).
+
+## Reconciliation & Independent Phase 3 Review — 2026-12-02 (no source changes)
+- **Baseline**: `M:\venvs\rob-run-intelligence\Scripts\python.exe -m pytest -q` -> `37 passed`; `uv lock --check --offline` OK. The in-repo `.venv` is stale (no scipy; collection fails).
+- **Confirmed by independent re-derivation**: BH and BY adjustment, engine FDR family, Pearson chi-square and dof, Wilson CI, uniform union bound, adequacy boundary (`N=184/185`), structural-zero dof and rejection, Monte Carlo type-I error (`0.055` at 0.05, `N=200`, 1500 runs).
+- **Defects reproduced**: Monte Carlo rounding breaks ties (`N=10`: p up to `0.426` too low, type-I `0.034` vs `0.030` exact); `runstest_1samp` gives `p=0.0455` where the corrected value is 1 (19 odd, 1 even); lag-1 circular correlation unstable (strong dependence at shift 9: median `0.10`, 5–95% `[-0.62, 0.63]`); a sector covering all pockets crashed on `67/300` random priors; `max_entropy` ignores structural zeros.
+- **Other findings**: observation spike recorded 19 spins from 20 near-identical frames; database accepted duplicate predictions, evaluation against the cutoff spin, and UPDATE/DELETE of ledger rows; timestamps lose timezone on reload; migrations fail when the path contains `%`; both OpenCV packages installed.
+- **Real images (exploratory, n=4, ROI chosen from the same images)**: recognition-only OCR on the digit crop read 4/4; on the wider badge crop `0` read as `O` (rejected). Warm latency 11–118 ms recognition-only vs 195–407 ms full pipeline (single run).
+- **Added**: `docs/project/MILESTONE_PLAN.md` (proposed).
+
+## M0 — Phase 3 Corrections (2026-12-02)
+- **Commit**: `67d2d67` on local branch `phase3-m0-fixes` (includes the earlier uncommitted Phase 3 review fixes). Not pushed.
+- **Fixed**: the five defects listed above. Regression tests were written first: 7 failed on the old code, all 15 pass now.
+- **Verified**: `uv run --no-sync pytest -v` -> `52 passed` in `M:\venvs\rob-run-intelligence`; `46 passed` in a clean offline environment from `uv.lock` (since removed).
+- **Extra checks**: exact runs test type-I error `0.048` / `0.027` / `0.045` / `0.010` at nominal 0.05 (N=60 balanced, N=60 imbalanced, N=200, N=20 imbalanced); independent uniform spins at N=500 give circular values with 95% of magnitudes below `0.085`.
+- **Recorded, not fixed (M5)**: conflicting OpenCV packages. **Decided**: P1–P8 in `MILESTONE_PLAN.md`.
+
+## Complete Blueprint (2026-12-02, planning only)
+- `MILESTONE_PLAN.md` rewritten as the full plan. No application code changed; no commit; no push.
+- **Checked**: 52 tests; all planned packages resolve as Windows wheels for Python 3.13 (nothing installed); SQLite append-only triggers work but need `recursive_triggers=ON` to stop `INSERT OR REPLACE`; evidence-gate simulation (plan section 6.3).
+- **Corrected**: the cause of the OpenCV conflict in `TESTING.md`; the leakage-enforcement claim in `ARCHITECTURE.md`.

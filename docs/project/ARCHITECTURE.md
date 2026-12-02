@@ -53,5 +53,6 @@ RapidOCR (ONNX Runtime CPU) ──► normalize_ocr_candidate (digits only)
 ## 3. Architectural Boundaries
 
 - Capture/OCR components must never directly mutate database tables or bypass `GameRuleConfig` validation.
-- All prediction tables (`predictions`, `evaluations`) enforce `cutoff_outcome_id` to prevent temporal data leakage.
-- Storage uses standard SQL types so `PostgreSQL 16.12` (installed locally) can be enabled via URL config if ever needed.
+- **Not yet enforced**: `predictions` / `evaluations` have a `cutoff_outcome_id` column, but the schema accepts duplicates, wrong-spin evaluations and edits. Enforcement arrives with migration `0002_ledger` (M2).
+- Storage uses standard SQL types today. The release target is SQLite only (R26), because append-only triggers and recovery are SQLite-specific.
+- The target architecture, data lifecycle and component boundaries are in `MILESTONE_PLAN.md` sections 3 and 4.
