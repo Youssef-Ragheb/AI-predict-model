@@ -71,3 +71,25 @@
 $env:PYTHONPATH = "src"
 M:\venvs\rob-run-intelligence\Scripts\python.exe prototypes\phase2\ocr_spike.py
 ```
+
+## 4. Real badge crops (M1, 2026-12-02): insufficient images
+
+Four real badge crops (0, 13, 22, 36) at 1920x1080. All four were used to choose the crop areas, so they are **training** images. No held-out image exists, so these rows are not a real-world accuracy estimate. Commands: `python prototypes/phase2/real_screens_eval.py crop "<folder>"`, then `... eval`.
+
+| Area / preprocessing / mode | Correct | Wrong | Rejected | Accuracy, Wilson 95% | Warm median / max (one run) |
+| :--- | --: | --: | --: | :--- | --: |
+| digits / raw / recognition only | 4/4 | 0 | 0 | 0.51-1.00 | 14 / 17 ms |
+| digits / preprocessed / recognition only | 4/4 | 0 | 0 | 0.51-1.00 | 65 / 69 ms |
+| digits / preprocessed / full | 4/4 | 0 | 0 | 0.51-1.00 | 263 / 284 ms |
+| digits / raw / full | 3/4 | 0 | 1 | 0.30-0.95 | 267 / 331 ms |
+| badge / raw / recognition only | 3/4 | 0 | 1 | 0.30-0.95 | 12 / 23 ms |
+| badge / preprocessed / recognition only | 3/4 | 0 | 1 | 0.30-0.95 | 23 / 33 ms |
+| badge / raw / full | 3/4 | 0 | 1 | 0.30-0.95 | 284 / 308 ms |
+| badge / preprocessed / full | 3/4 | 0 | 1 | 0.30-0.95 | 232 / 315 ms |
+
+- Confusion (digits / preprocessed / recognition only): 0->0, 13->13, 22->22, 36->36. Colour vote: 4/4.
+- Latency varied between runs (the same row was 18 ms in an earlier run), so no p95 is claimed.
+- **Template matching: not measurable.** Each number has one image, so there is no second image to match.
+- **Badge signal (present, fade, pulse): not measurable.** No recordings were supplied.
+- **Numbers without any image (33)**: 1-12, 14-21, 23-35.
+- **Choice for M5**: recognition only on the digit crop, colour vote from the fill, human confirmation for every reading.

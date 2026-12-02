@@ -55,3 +55,8 @@
 - `MILESTONE_PLAN.md` rewritten as the full plan. No application code changed; no commit; no push.
 - **Checked**: 52 tests; all planned packages resolve as Windows wheels for Python 3.13 (nothing installed); SQLite append-only triggers work but need `recursive_triggers=ON` to stop `INSERT OR REPLACE`; evidence-gate simulation (plan section 6.3).
 - **Corrected**: the cause of the OpenCV conflict in `TESTING.md`; the leakage-enforcement claim in `ARCHITECTURE.md`.
+
+## M1 - Screenshot and capture feasibility (2026-12-02): closed as "insufficient images"
+- **Done**: 4 badge crops (no full screens) with labels and hashes; real-crop evaluation; colour vote; capture test on a local window.
+- **Acceptance**: met through the plan's "insufficient images" clause. Counts, intervals, latency and the 33 missing numbers are in `docs/phase2/OCR_VALIDATION.md` section 4.
+- **Not done (user input needed)**: held-out images, recordings, 125% and 150% scale. M5 therefore runs in assisted mode.

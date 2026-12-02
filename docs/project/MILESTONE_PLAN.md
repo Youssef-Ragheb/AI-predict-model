@@ -1,6 +1,6 @@
 # ROB RUN Intelligence — Complete Implementation Blueprint
 
-**Status (2026-12-02)**: planning document, authoritative once approved. M0 is implemented and awaits sign-off; M1–M9 are not started. Approving this document settles every design decision in section 6. Starting each milestone still needs Product Owner approval (`AGENTS.md` section 3).
+**Status (2026-12-02)**: approved. The Product Owner authorized M1–M9 without per-milestone stops; new packages still need approval. Progress per milestone is in `PROGRESS.md`.
 
 Evidence labels: **[V]** verified by running or reading code; **[D]** design choice; **[A]** assumption to confirm at the milestone named. Every number under "target" is a goal to be measured, not a result.
 
@@ -111,7 +111,7 @@ outcome committed -> score the prediction for that slot (same transaction)
 
 | Revision | Milestone | Content |
 | :--- | :-- | :--- |
-| `0002_ledger` | M2 | `wheel_identities`; `sessions.wheel_identity_id`; `spin_slots`; `slot_resolutions`; `sequence_gaps`; `outcome_corrections`; `prediction_sets`; `predictions.prediction_set_id`; `prediction_status_events`; `evaluation_revisions`; evidence links changed to `RESTRICT`; unique keys; append-only triggers |
+| `0002_ledger` | M2 | `wheel_identities`; `sessions.wheel_identity_id`; `spin_slots`; `slot_resolutions`; `outcome_corrections`; `prediction_sets`; `predictions.prediction_set_id`; `prediction_status_events`; `evaluation_revisions`; evidence links changed to `RESTRICT`; unique keys; append-only triggers |
 | `0003_backtests` | M3 | `backtest_runs`, `backtest_metrics`, `evidence_snapshots` |
 | `0004_observation` | M5 | Observation columns: crop hash, frame times, votes, ROI id, reason code; `roi_profiles`; `review_events`; `capture_sessions` |
 | `0005_learning` | M7 | `training_runs`, `model_artifacts`, `champion_events`, `shadow_comparisons`, `drift_events`, `learning_checkpoints` |
@@ -124,10 +124,9 @@ Rules:
 
 ### 4.3 Key tables
 
-- **wheel_identities**: name, game, build, fingerprint (labels, colours, order, baseline probabilities), `predecessor_id`.
+- **wheel_identities**: name, game, fingerprint (labels, colours, clockwise order), `predecessor_id`. Game version is stored per session.
 - **spin_slots**: `(session_id, sequence_index)` unique, reserved_at, origin. Every observed or declared round takes exactly one slot.
-- **slot_resolutions**: one per slot: `OUTCOME`, `MISSED`.
-- **sequence_gaps**: a break where an unknown number of spins may have occurred.
+- **slot_resolutions**: one per slot: `OUTCOME`, `MISSED` or `GAP` (an unknown number of missed spins). A gap takes a slot so that a voided prediction's target index is never reused.
 - **spin_outcomes**: as today; `sequence_index` must equal its slot.
 - **outcome_corrections**: outcome, old label, new label, reason, author, time, evidence. The current label is the latest correction.
 - **prediction_sets**: session, wheel, model version, target sequence index, watermark (last outcome id, last correction id), history hash, sample size, baseline, timing assurance, evidence status, limitations, predicted_at. Unique on (session, target index, model version, role), where role is `OFFICIAL` or `SHADOW`.
@@ -155,7 +154,7 @@ Conventions for every milestone:
 - Demonstration means evidence the Product Owner can see, recorded in `PROGRESS.md` and `TESTING.md`.
 - Effort is in focused days, estimated, excluding Product Owner time. Total for M1–M9: about **31–39 days**.
 
-### M0 — Phase 3 corrections (implemented, awaiting sign-off)
+### M0 — Phase 3 corrections (accepted)
 
 - **Objective**: correct statistics before anything depends on them.
 - **Tasks**: done: Monte Carlo ties, exact runs test, circular dependence, full-cover sectors, reachable-pocket entropy.
@@ -163,7 +162,7 @@ Conventions for every milestone:
 - **Dependencies**: none.
 - **Database**: none.
 - **Tests**: 15 `test_m0_*` (7 failed on the old code, 8 guard unchanged behaviour).
-- **Acceptance**: 52 pass (met); Product Owner sign-off (pending).
+- **Acceptance**: 52 pass (met); accepted with the full-project authorization.
 - **Performance and reliability**: exact runs test took 0.12 s for 500,000 spins [V].
 - **Risks**: circular measure is lag-1 and descriptive. It stays descriptive (R15).
 - **Demonstrate**: before/after test output. Done.
@@ -323,6 +322,7 @@ M5a works entirely offline. M5b needs the external permission.
 | P6 | Review priorities: uncertain OCR, number/colour disagreement, duplicate frames, suspected missed transitions |
 | P7 | No production live capture until permission is confirmed |
 | P8 | `docs.rar` and `docs.zip` were deleted deliberately; leave them |
+| P9 | Wheel identity changes only with physical configuration, pocket order or number mapping. A game update alone never does; versions are recorded separately and valid learning is kept |
 
 ### 6.2 Resolved by this plan (apply when the plan is approved)
 
@@ -332,7 +332,7 @@ M5a works entirely offline. M5b needs the external permission.
 
 **R3 — Generating before the outcome.** Refused when the target slot is reserved, any earlier slot is unresolved, or a badge is visible or being confirmed. Each set records `CAPTURE_VERIFIED` or `SELF_REPORTED` timing, because manual entry cannot prove the user had not seen the result. The evidence verdict is shown with its timing class; a `SELF_REPORTED` verdict is labelled as such.
 
-**R4 — Wheel identity and game updates.** A user-named identity plus fingerprint. A new game build creates a new identity linked by `predecessor_id`, starting from the baseline with a fresh evidence record. Histories are never pooled automatically. The user enters the build; the app does not read it from the game. *Why*: an update can change the generator.
+**R4 — Wheel identity and game versions (Product Owner rule P9).** An identity is a user-named wheel plus a fingerprint of its physical configuration: labels, number-to-colour mapping and clockwise pocket order (independent of which pocket is listed first; direction matters). Changing any of these creates a new identity linked by `predecessor_id`. A software or game update alone does **not**: the game version is recorded per session, a version change is an audit event that asks the user to confirm the wheel is unchanged, and learning continues. Baseline probabilities and sector layouts are not part of the identity. If behaviour really changes, drift detection (R14) reports it; history is never discarded.
 
 **R5 — Missed spins and gaps.** A known miss takes a slot marked `MISSED`. An unknown number creates a gap. Crash recovery, capture outage longer than half the median round (minimum 10 s), and resuming from pause open a "were spins missed?" prompt; with no answer the safe default is a gap. Sequence features, runs and lag tests never cross a gap or session. Count-based models may use data from both sides.
 
@@ -393,7 +393,7 @@ Anything else shows `NO STATISTICALLY SUPPORTED EDGE`, with which conditions fai
 
 **R27 — Packaging.** One-folder PyInstaller build in a ZIP (section 11). No installer program is required.
 
-**R28 — Git.** One branch per milestone, merged to `main` by fast-forward after sign-off. Commits and pushes only when the Product Owner asks.
+**R28 — Git.** One local `implementation` branch with one commit per accepted milestone (Product Owner, 2026-12-02). No push, no merge into `main`, no history rewriting.
 
 ### 6.3 Planning simulation behind R10 and R13
 
@@ -489,7 +489,7 @@ Reference machine: i7-11800H, 32 GB RAM, Windows 10 19045. All to be measured in
 | Leakage | Low | Critical | R16, byte-comparison tests |
 | Misaligned targets | Medium | Critical | Slots, R2, R5, R6 |
 | Table rebuild drops triggers | Medium | High | Trigger inventory in tests and at startup |
-| Game update | High | Medium | R4, ROI self-check |
+| Game update | High | Medium | Version recorded and confirmed (R4), drift detection, ROI self-check |
 | Overfitting | High | Medium | R11, R12, fair-wheel nulls |
 | Repeated looking | High | Medium | e-values; single registered looks |
 | OneDrive locks | Medium | Medium | Data and environment stay outside OneDrive |

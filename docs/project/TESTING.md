@@ -41,5 +41,11 @@ uv run --no-sync pytest -v
 | OCR Pipeline (Synthetic 114-image A/B) | **REPORTED (Synthetic)** | `%TEMP%\rob_run_ocr_dataset\ocr_ab_results.json`; `295.21 ms` mean CPU latency exceeds `<50 ms` target. |
 | OCR Pipeline (Real Game UI) | **UNVERIFIED** | 4 real screenshots read exploratorily (see `PROGRESS.md`); no held-out set, 33 of 37 numbers missing. |
 | Capture DPI, Monitor Enum, ROI Bounds | **VERIFIED** | `per_monitor_v1`, `1` monitor (`1920x1080`), `validate_capture_region` tested. |
-| Actual `mss` Screenshot Capture (`BitBlt`) | **NOT VERIFIED / BLOCKED** | `WinError 5: Access is denied` in headless shell. |
-| Interactive Capture Latency | **NOT MEASURED** | Blocked by `WinError 5`. |
+| Actual `mss` Screenshot Capture (`BitBlt`) | **VERIFIED on a local test window, 100% scale** | `capture_window_test.py`; earlier headless runs failed with `WinError 5`. |
+| Interactive Capture Latency | **MEASURED at 100% scale** | p95 7.7-11.9 ms over 4 runs of 300. 125% and 150% not measured. |
+
+## 4. Results by milestone (implementation branch)
+
+| Milestone | Command | Result |
+| :--- | :--- | :--- |
+| M1 | `python -m pytest -q` | 56 passed (52 + 4 in `test_badge_fixtures.py`). Two badge tests skip themselves if OpenCV is missing and one if RapidOCR is missing; none skipped here. |

@@ -1,0 +1,30 @@
+[
+  {
+    "file": "badge_0.png",
+    "label": "0",
+    "colour": "green",
+    "split": "train",
+    "sha256": "0007a8082a94e372422f908da77d9c0c1c9728c31359226c50c2874c7cf3fe0d"
+  },
+  {
+    "file": "badge_13.png",
+    "label": "13",
+    "colour": "black",
+    "split": "train",
+    "sha256": "3b97e6015fd954111a416f89d33f7c450bda33150e5eac2760055d79a7e10769"
+  },
+  {
+    "file": "badge_22.png",
+    "label": "22",
+    "colour": "black",
+    "split": "train",
+    "sha256": "7a1fdb87c69e8a8bd9c200b78196b570b04107475ac31ea91f6676a1f1125bcd"
+  },
+  {
+    "file": "badge_36.png",
+    "label": "36",
+    "colour": "red",
+    "split": "train",
+    "sha256": "c634f80bb48088f0648d8755de08820f9c95127a485d7ed0d3a58e76a3a3e4c4"
+  }
+]

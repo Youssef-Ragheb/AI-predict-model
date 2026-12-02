@@ -4,6 +4,7 @@
 
 ## 1. Decision Summary
 
+- **Update (M1)**: capture is verified on a local test window (`SCREEN_CAPTURE_SPIKE.md` section 4). The next line is the earlier status.
 - **Screen Capture**: `mss==10.2.0` (`mss.MSS()`) with `CaptureRegion` validation is recommended, **but** actual `BitBlt` screenshot capture (`WinError 5`) and interactive latency are **NOT VERIFIED / NOT MEASURED** yet. Start with offline screenshots; keep live capture optional.
 - **OCR**: `rapidocr==3.10.0` + `onnxruntime==1.32.0` + `opencv-python-headless==5.1.0.95` on CPU.
 - **Preprocessing**: Recommended based on synthetic A/B evidence (3× bicubic + 24px pad + LAB CLAHE eliminated the `2` raw-crop false accepts on the 114-image synthetic set for `+3.3 ms`), **but** real-world UI validation is still required.
