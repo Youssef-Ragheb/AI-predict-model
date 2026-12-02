@@ -10,7 +10,7 @@ Status legend:
 
 ## Seven-Phase Plan
 
-The detailed roadmap is `MILESTONE_PLAN.md`. Phase to milestone: 1 done; 2 = M1, M5a, M5b; 3 = M0; 4 = M2, M6; 5 = M3, M7; 6 = M4, M8; 7 = M9. Milestone order governs where this table's phase gates differ.
+The detailed roadmap is `MILESTONE_PLAN.md`. Phase to milestone: 1 done; 2 = M1, M5a, M5b; 3 = M0; 4 = M2, M6; 5 = M3, M7; 6 = M4, M8; 7 = M9. Milestone order governs where this table's phase gates differ. Milestone status (2026-12-03): M0, M2, M3, M6, M7 accepted; M1 closed as "insufficient images"; M4, M5a, M8, M9 open (packages not yet approved); M5b blocked until capture permission is confirmed.
 
 | Phase | Name | Scope & Key Deliverables | Status | Approval Gate |
 | :---: | :--- | :--- | :--- | :--- |

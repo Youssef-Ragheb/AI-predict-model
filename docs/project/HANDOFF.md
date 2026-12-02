@@ -1,7 +1,7 @@
 # HANDOFF — Authoritative Current-State Checkpoint
 
 **Last Updated**: 2026-12-02  
-**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0, M2 and M3 accepted, M1 closed (insufficient images). Next: M6 and M7 (no packages), then M4, M5a, M8, M9 once packages are approved (`MILESTONE_PLAN.md`)  
+**Current Phase**: full implementation M1-M9 authorized by the Product Owner; M0, M2, M3, M6 and M7 accepted, M1 closed (insufficient images). Package-free parts of M5a and M8 are built and tested. **Blocked on package approval (X3)** for M4, the rest of M5a and M8, and M9 (`MILESTONE_PLAN.md`)  
 **Remote Repository**: `https://github.com/Youssef-Ragheb/AI-predict-model.git` (`origin/main`)  
 **Last Verified Commit**: the latest milestone commit on local branch `implementation`, based on `d8806f5` (`origin/phase3-m0-fixes`). Local `main` is `a00ac27`, `origin/main` is `f31ecbc`. `implementation` is not pushed.
 
@@ -27,13 +27,16 @@
 
 ## 2. Exact Next Actions (In Order)
 
-1. Implement M6 and M7, then M4, M5a, M8 and M9 in dependency order, one local commit per accepted milestone.
-2. **User input**: real images and recordings (X2), capture test at 125% and 150% scale, package approvals (X3).
+1. **Product Owner**: approve or reject the packages in `docs/project/PACKAGE_REQUEST.md`.
+2. After approval: M4 (screens), rest of M5a (OCR engine, frame sources, ROI and review screens), M8, M9.
+3. **User input**: real images and recordings (X2), capture test at 125% and 150% scale.
+4. Schema head is `0005_observation`; 325 tests pass (`TESTING.md`).
 
 ## 3. What the Next Agent Must NOT Do Yet
 
 - **Do NOT** push, merge into `main`, or install a package without Product Owner approval.
 - **Do NOT** restore or recreate `docs.rar` / `docs.zip`.
-- **Do NOT** enable production live capture until permission is confirmed.
+- **Do NOT** enable production live capture until permission is confirmed (`capture/permission.py`: `LIVE_CAPTURE_AVAILABLE` stays `False`).
+- **Do NOT** let an OCR reading be recorded without the user's confirmation until 300 unseen real images show zero false accepts.
 - **Do NOT** claim live screen capture or real-world OCR accuracy is verified.
 - **Do NOT** mix `synthetic_test` outcomes with real observations.

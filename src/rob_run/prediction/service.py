@@ -6,6 +6,7 @@ from collections.abc import Callable
 import copy
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
 import json
 from typing import Any
 
@@ -16,20 +17,23 @@ from sqlalchemy.orm import Session as OrmSession, sessionmaker
 from rob_run.domain.models import InvalidSessionTransitionError, SessionStatus, UnresolvedSlotError
 from rob_run.domain.wheels import GameRuleConfig, WheelSpec
 from rob_run.evidence.gate import NO_EDGE
+from rob_run.learning.registry import register
 from rob_run.prediction.contracts import Predictor
 from rob_run.prediction.history import (
+    Followed,
     HistoryAccumulator,
     Watermark,
     current_watermark,
-    iter_history,
     last_wheel_correction,
 )
 from rob_run.prediction.metrics import entropy
 from rob_run.prediction.predictors import DirichletShrinkage
-from rob_run.prediction.scoring import NUMBER, derive_targets
+from rob_run.prediction.scoring import derive_targets
+from rob_run.sessions.observations import open_observations
 from rob_run.sessions.slots import next_sequence_index, unresolved_slots
 from rob_run.storage.orm import (
     EvaluationRow,
+    LearningCheckpointRow,
     ModelVersionRow,
     PredictionRow,
     PredictionSetRow,
@@ -67,15 +71,6 @@ class PredictionSet:
     baselines: dict[str, dict[str, float]]
 
 
-@dataclass
-class _Cached:
-    predictor: Predictor
-    accumulator: HistoryAccumulator
-    resolution_id: int
-    correction_id: int
-    last_key: tuple[str, int, int] | None
-
-
 def limitations_for(sample_size: int, timing: str) -> tuple[str, ...]:
     """Return the caveats shown with every prediction."""
     items = [
@@ -97,7 +92,7 @@ class PredictionService:
     ) -> None:
         self._factory = session_factory
         self._predictor = predictor
-        self._cache: dict[tuple[int, str], _Cached] = {}
+        self._cache: dict[tuple[int, str], Followed] = {}
 
     # --- model state ---------------------------------------------------------
 
@@ -111,41 +106,80 @@ class PredictionService:
 
     def _state(
         self, db: OrmSession, wheel_id: int, config: GameRuleConfig, factory: PredictorFactory, watermark: Watermark
-    ) -> _Cached:
+    ) -> Followed:
         fresh = factory(config.to_wheel_spec())
         key = (wheel_id, self._model_key(fresh, config))
         correction_id = last_wheel_correction(db, wheel_id, watermark)
-        cached = self._cache.get(key)
-        rows = None
-        if (
-            cached is not None
-            and cached.correction_id == correction_id
-            and cached.resolution_id <= watermark.resolution_id
+        # Removed while it is being updated, so an error cannot leave a half-updated state behind.
+        state = self._cache.pop(key, None) or self._load_checkpoint(db, wheel_id, key[1], fresh)
+        if not (
+            state is not None
+            and state.can_continue(watermark, correction_id)
+            and state.advance(db, wheel_id, watermark)
         ):
-            rows = list(iter_history(db, wheel_id, watermark, after_resolution=cached.resolution_id))
-            if rows and cached.last_key is not None and rows[0].order_key <= cached.last_key:
-                cached = None  # something was inserted earlier in event order: rebuild
-        else:
-            cached = None
-        if cached is None:
-            cached = _Cached(fresh, HistoryAccumulator(), 0, correction_id, None)
-            rows = list(iter_history(db, wheel_id, watermark))
-        self._cache.pop(key, None)  # a failure below must not leave half-updated state behind
-        run: list[int] = []
-        for row in rows or ():
-            broke, label = cached.accumulator.add(row)
-            if broke:
-                cached.predictor.observe_many(run)
-                run = []
-                cached.predictor.boundary()
-            if label is not None:
-                run.append(cached.predictor.index[label])
-            cached.last_key = row.order_key
-        if run:
-            cached.predictor.observe_many(run)
-        cached.resolution_id = watermark.resolution_id
-        self._cache[key] = cached
-        return cached
+            state = Followed(factory(config.to_wheel_spec()), correction_id=correction_id)
+            state.advance(db, wheel_id, watermark)
+        self._cache[key] = state
+        return state
+
+    def save_checkpoints(self) -> int:
+        """Save every in-memory model state, so the next start need not replay the history."""
+        with SqlAlchemyUnitOfWork(self._factory) as uow:
+            saved = 0
+            for (wheel_id, key), state in self._cache.items():
+                learned = state.learner.state()
+                if learned is None:
+                    continue
+                payload = json.dumps(
+                    {
+                        "key": key,
+                        "state": learned,
+                        "accumulator": state.accumulator.to_dict(),
+                        "resolution_id": state.resolution_id,
+                        "correction_id": state.correction_id,
+                        "last_key": state.last_key,
+                    },
+                    sort_keys=True,
+                )
+                uow.db.add(
+                    LearningCheckpointRow(
+                        wheel_identity_id=wheel_id,
+                        model_key_sha256=hashlib.sha256(key.encode()).hexdigest(),
+                        payload=payload,
+                        sha256=hashlib.sha256(payload.encode()).hexdigest(),
+                    )
+                )
+                saved += 1
+            uow.commit()
+            return saved
+
+    @staticmethod
+    def _load_checkpoint(db: OrmSession, wheel_id: int, key: str, fresh: Predictor) -> Followed | None:
+        row = db.scalar(
+            select(LearningCheckpointRow)
+            .where(
+                LearningCheckpointRow.wheel_identity_id == wheel_id,
+                LearningCheckpointRow.model_key_sha256 == hashlib.sha256(key.encode()).hexdigest(),
+            )
+            .order_by(LearningCheckpointRow.id.desc())
+            .limit(1)
+        )
+        if row is None or hashlib.sha256(row.payload.encode()).hexdigest() != row.sha256:
+            return None
+        try:
+            data = json.loads(row.payload)
+            if data["key"] != key:
+                return None
+            fresh.restore(data["state"])
+            return Followed(
+                learner=fresh,
+                accumulator=HistoryAccumulator.from_dict(data["accumulator"]),
+                resolution_id=int(data["resolution_id"]),
+                correction_id=int(data["correction_id"]),
+                last_key=tuple(data["last_key"]) if data["last_key"] else None,
+            )
+        except (KeyError, TypeError, ValueError, NotImplementedError):
+            return None  # a checkpoint is only a cache: rebuild from the ledger
 
     # --- generation ----------------------------------------------------------
 
@@ -180,6 +214,8 @@ class PredictionService:
                 raise PredictionRefused("The session has no wheel identity.")
             if unresolved_slots(db, session_id):
                 raise UnresolvedSlotError("Resolve the open spin before predicting the next one.")
+            if open_observations(db, session_id, limit=1):
+                raise UnresolvedSlotError("A detected result still needs review.")
             config = uow.rule_configs.get(session.rule_config_id)
             assert config is not None
             target = next_sequence_index(db, session_id)
@@ -201,7 +237,7 @@ class PredictionService:
             targets = derive_targets(numbers, config)
             baselines = derive_targets(base_numbers, config)
 
-            model = self._model_version(db, state.predictor)
+            model = register(db, state.learner)
             row = PredictionSetRow(
                 session_id=session_id,
                 wheel_identity_id=session.wheel_identity_id,
@@ -242,8 +278,8 @@ class PredictionService:
             return result
 
     @staticmethod
-    def _next_distribution(state: _Cached, session_id: int) -> np.ndarray:
-        predictor = state.predictor
+    def _next_distribution(state: Followed, session_id: int) -> np.ndarray:
+        predictor = state.learner
         if state.accumulator.ends_broken(session_id):
             predictor = copy.deepcopy(predictor)  # the cached state may still continue unbroken
             predictor.boundary()
@@ -251,25 +287,6 @@ class PredictionService:
         if not np.all(np.isfinite(p)) or np.any(p < 0) or abs(p.sum() - 1.0) > 1e-9:
             raise RuntimeError(f"{predictor.name} returned an invalid distribution.")
         return p
-
-    @staticmethod
-    def _model_version(db: OrmSession, predictor: Predictor) -> ModelVersionRow:
-        for row in db.scalars(
-            select(ModelVersionRow).where(
-                ModelVersionRow.name == predictor.name, ModelVersionRow.version_tag == predictor.version
-            )
-        ):
-            if row.metadata_json.get("params") == predictor.params:
-                return row
-        row = ModelVersionRow(
-            name=predictor.name,
-            version_tag=predictor.version,
-            target_type=NUMBER,
-            metadata_json={"params": predictor.params},
-        )
-        db.add(row)
-        db.flush()
-        return row
 
     # --- reading -------------------------------------------------------------
 

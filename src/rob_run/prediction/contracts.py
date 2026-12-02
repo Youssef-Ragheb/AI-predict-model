@@ -37,6 +37,18 @@ class Predictor(ABC):
     def boundary(self) -> None:
         """Note that the sequence is broken (missed spin, gap or new session)."""
 
+    def learn(self, label: str, resolution_id: int) -> None:
+        """Learn one outcome by label (used when following the ledger)."""
+        self.observe(self.index[label])
+
+    def state(self) -> dict[str, Any] | None:
+        """Return a JSON-safe state for a checkpoint, or None if the model must be rebuilt."""
+        return None
+
+    def restore(self, state: dict[str, Any]) -> None:
+        """Restore a state returned by `state`."""
+        raise NotImplementedError
+
     def observe_many(self, indices: Sequence[int] | np.ndarray) -> None:
         """Learn consecutive outcomes."""
         for i in indices:

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
+from typing import Any, Protocol
 
 from sqlalchemy import String, func, select, type_coerce
 from sqlalchemy.orm import Session as OrmSession
@@ -119,7 +120,8 @@ class HistoryAccumulator:
     """Turns history rows into segments and a running hash; also usable incrementally."""
 
     def __init__(self) -> None:
-        self._hash = hashlib.sha256()
+        # A chain of digests rather than one running hash, so that the state can be saved.
+        self._hash = hashlib.sha256(b"").digest()
         self._broken = False  # a break is pending before the next outcome
         self.sample_size = 0
         self.last_session: int | None = None
@@ -135,9 +137,9 @@ class HistoryAccumulator:
             return False, None
         broke = self._broken and self.sample_size > 0
         if broke:
-            self._hash.update(b"|")
+            self._extend(b"|")
         self._broken = False
-        self._hash.update(f"{row.outcome_id}:{row.label};".encode())
+        self._extend(f"{row.outcome_id}:{row.label};".encode())
         self.sample_size += 1
         self.last_outcome_id = row.outcome_id
         return broke, row.label
@@ -148,10 +150,33 @@ class HistoryAccumulator:
 
     def digest(self, target_session_id: int) -> str:
         """Return the history hash for a prediction in the target session."""
-        final = self._hash.copy()
         if self.sample_size and self.ends_broken(target_session_id):
-            final.update(b"|")
-        return final.hexdigest()
+            return hashlib.sha256(self._hash + b"|").hexdigest()
+        return self._hash.hex()
+
+    def _extend(self, token: bytes) -> None:
+        self._hash = hashlib.sha256(self._hash + token).digest()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the state for a checkpoint."""
+        return {
+            "hash": self._hash.hex(),
+            "broken": self._broken,
+            "sample_size": self.sample_size,
+            "last_session": self.last_session,
+            "last_outcome_id": self.last_outcome_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> HistoryAccumulator:
+        """Restore a saved state."""
+        acc = cls()
+        acc._hash = bytes.fromhex(data["hash"])
+        acc._broken = bool(data["broken"])
+        acc.sample_size = int(data["sample_size"])
+        acc.last_session = data["last_session"]
+        acc.last_outcome_id = data["last_outcome_id"]
+        return acc
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,3 +210,43 @@ def read_history(
         history_hash=acc.digest(target_session_id),
         last_outcome_id=acc.last_outcome_id,
     )
+
+
+class Learner(Protocol):
+    """Something that learns outcomes in event order."""
+
+    def learn(self, label: str, resolution_id: int) -> None:
+        """Learn one outcome."""
+
+    def boundary(self) -> None:
+        """Note that the sequence is broken."""
+
+
+@dataclass
+class Followed:
+    """A learner that has seen the history of one wheel up to a watermark."""
+
+    learner: Any
+    accumulator: HistoryAccumulator = field(default_factory=HistoryAccumulator)
+    resolution_id: int = 0
+    correction_id: int = 0
+    last_key: tuple[str, int, int] | None = None
+
+    def can_continue(self, watermark: Watermark, correction_id: int) -> bool:
+        """Return whether nothing before this point has changed."""
+        return self.correction_id == correction_id and self.resolution_id <= watermark.resolution_id
+
+    def advance(self, db: OrmSession, wheel_identity_id: int, watermark: Watermark) -> bool:
+        """Learn newer rows. Return False, without learning, if a row belongs earlier in event order."""
+        rows = list(iter_history(db, wheel_identity_id, watermark, after_resolution=self.resolution_id))
+        if rows and self.last_key is not None and rows[0].order_key <= self.last_key:
+            return False
+        for row in rows:
+            broke, label = self.accumulator.add(row)
+            if broke:
+                self.learner.boundary()
+            if label is not None:
+                self.learner.learn(label, row.resolution_id)
+            self.last_key = row.order_key
+        self.resolution_id = watermark.resolution_id
+        return True

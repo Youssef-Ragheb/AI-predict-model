@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -102,6 +103,6 @@ def backup_sqlite_db(source_path: Path, dest_path: Path) -> Path:
     if not source_path.exists():
         raise FileNotFoundError(f"Source database does not exist: {source_path}")
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source_path) as src_conn, sqlite3.connect(dest_path) as dst_conn:
+    with closing(sqlite3.connect(source_path)) as src_conn, closing(sqlite3.connect(dest_path)) as dst_conn:
         src_conn.backup(dst_conn)
     return dest_path

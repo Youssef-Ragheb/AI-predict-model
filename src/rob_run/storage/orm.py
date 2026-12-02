@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     TypeDecorator,
     UniqueConstraint,
     text,
@@ -98,6 +99,12 @@ class RawObservationRow(Base):
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     review_status: Mapped[str] = mapped_column(String(32), nullable=False)
     captured_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    capture_session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("capture_sessions.id", ondelete="RESTRICT"), nullable=True
+    )
+    crop_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    details_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class SpinOutcomeRow(Base):
@@ -366,5 +373,186 @@ class EvidenceSnapshotRow(Base):
     evaluated: Mapped[int] = mapped_column(Integer, nullable=False)
     log_e: Mapped[float] = mapped_column(Float, nullable=False)
     mean_gain: Mapped[float | None] = mapped_column(Float)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class TrainingRunRow(Base):
+    """One finished training run and the watermark it used."""
+
+    __tablename__ = "training_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wheel_identity_id: Mapped[int] = mapped_column(ForeignKey("wheel_identities.id", ondelete="RESTRICT"), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    model_version_id: Mapped[int | None] = mapped_column(ForeignKey("model_versions.id", ondelete="RESTRICT"))
+    cutoff_resolution_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    cutoff_correction_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    history_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    sample_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(256), nullable=False)
+    summary_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class ModelArtifactRow(Base):
+    """Trained weights as JSON text; verified by hash and library versions on every load."""
+
+    __tablename__ = "model_artifacts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    payload: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class ShadowComparisonRow(Base):
+    """A challenger registered in advance for one comparison with the champion."""
+
+    __tablename__ = "shadow_comparisons"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wheel_identity_id: Mapped[int] = mapped_column(ForeignKey("wheel_identities.id", ondelete="RESTRICT"), nullable=False)
+    challenger_id: Mapped[int] = mapped_column(ForeignKey("model_versions.id", ondelete="RESTRICT"), nullable=False)
+    champion_id: Mapped[int] = mapped_column(ForeignKey("model_versions.id", ondelete="RESTRICT"), nullable=False)
+    horizon: Mapped[int] = mapped_column(Integer, nullable=False)
+    after_prediction_set_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class ComparisonResultRow(Base):
+    """The only look at a comparison (one row per comparison)."""
+
+    __tablename__ = "comparison_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    comparison_id: Mapped[int] = mapped_column(
+        ForeignKey("shadow_comparisons.id", ondelete="RESTRICT"), unique=True, nullable=False
+    )
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class ChampionEventRow(Base):
+    """Promotion or rollback; the latest event gives the champion."""
+
+    __tablename__ = "champion_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wheel_identity_id: Mapped[int] = mapped_column(ForeignKey("wheel_identities.id", ondelete="RESTRICT"), nullable=False)
+    model_version_id: Mapped[int] = mapped_column(ForeignKey("model_versions.id", ondelete="RESTRICT"), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    comparison_id: Mapped[int | None] = mapped_column(ForeignKey("shadow_comparisons.id", ondelete="RESTRICT"))
+    reason: Mapped[str] = mapped_column(String(256), nullable=False)
+    confirmed_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class DriftEventRow(Base):
+    """Drift alarm, or the user's reset of one."""
+
+    __tablename__ = "drift_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wheel_identity_id: Mapped[int] = mapped_column(ForeignKey("wheel_identities.id", ondelete="RESTRICT"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    resolution_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class LearningCheckpointRow(Base):
+    """Cached model state; rebuilt from the ledger whenever it does not verify."""
+
+    __tablename__ = "learning_checkpoints"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wheel_identity_id: Mapped[int] = mapped_column(ForeignKey("wheel_identities.id", ondelete="RESTRICT"), nullable=False)
+    model_key_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class RoiProfileRow(Base):
+    """Where the result badge is on screen; an edit is a new row."""
+
+    __tablename__ = "roi_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    game_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    params_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class CaptureSessionRow(Base):
+    """One run of a frame source for a session."""
+
+    __tablename__ = "capture_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("sessions.id", ondelete="RESTRICT"), nullable=False)
+    roi_profile_id: Mapped[int | None] = mapped_column(ForeignKey("roi_profiles.id", ondelete="RESTRICT"), nullable=True)
+    source_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    description: Mapped[str] = mapped_column(String(256), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class ObservationSlotRow(Base):
+    """The slot (or, for an outage, the slots) an observation was committed to."""
+
+    __tablename__ = "observation_slots"
+    __table_args__ = (UniqueConstraint("slot_id", name="uq_observation_slot"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    observation_id: Mapped[int] = mapped_column(ForeignKey("raw_observations.id", ondelete="RESTRICT"), nullable=False)
+    slot_id: Mapped[int] = mapped_column(ForeignKey("spin_slots.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class ReviewEventRow(Base):
+    """The user's decision about one observation."""
+
+    __tablename__ = "review_events"
+    __table_args__ = (UniqueConstraint("observation_id", name="uq_review_observation"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    observation_id: Mapped[int] = mapped_column(ForeignKey("raw_observations.id", ondelete="RESTRICT"), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    author: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class CapturePermissionRow(Base):
+    """Who confirmed, when and on what basis, that a game may be captured (or may not)."""
+
+    __tablename__ = "capture_permissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    game_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    granted: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    basis: Mapped[str] = mapped_column(String(512), nullable=False)
+    confirmed_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+
+class OcrValidationRunRow(Base):
+    """Result of reading a set of unseen, labelled images with one ROI profile."""
+
+    __tablename__ = "ocr_validation_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    roi_profile_id: Mapped[int] = mapped_column(ForeignKey("roi_profiles.id", ondelete="RESTRICT"), nullable=False)
+    images: Mapped[int] = mapped_column(Integer, nullable=False)
+    accepted: Mapped[int] = mapped_column(Integer, nullable=False)
+    false_accepts: Mapped[int] = mapped_column(Integer, nullable=False)
+    correct: Mapped[int] = mapped_column(Integer, nullable=False)
+    dataset_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)

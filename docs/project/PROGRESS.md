@@ -71,3 +71,19 @@
 - **Done**: fair, biased, sector and changing-wheel simulators; expanding and sliding walk-forward; replay; reports beside their baseline; block bootstrap; e-process, e-BH and the five-part gate; `0003_backtests`; segment guard in the statistics engine.
 - **Acceptance**: fair rate 0/2,000; planned strong biases detected; each condition alone blocks the verdict; replay equals the ledger exactly and detects tampering; a reader that drops one number is blocked by its declared misses.
 - **Limits**: the gate is deliberately strict, so a single pocket at x 1.5 is found in 15% of runs within 10,000 spins. A reader that drops one number **without** declaring the misses cannot be recognised by the gate; M5 must prevent that.
+
+## M6 - Advanced predictors and calibration (2026-12-03): accepted
+- **Done**: EWMA, regularised multinomial logistic regression on leakage-safe features, temperature calibration, one predictor registry. No new package (D-20).
+- **Acceptance**: 0 of 1,000 fair wheels passed the gate for each model (limit 1%). Comparison on fair, biased and changing wheels is in `TESTING.md`.
+- **Result, stated plainly**: none of the new models beats the Dirichlet model on a biased wheel. They are kept as challengers, not as the default.
+- **Limits**: a logistic refit takes up to 0.7 s and must run outside the user-interface thread (M4).
+
+## M7 - Learning, registry, Champion/Challenger, drift (2026-12-03): accepted
+- **Done**: migration `0004_learning`; model registry and artifacts (D-21); training runs; learning checkpoints with hash, rebuilt from the ledger when wrong; shadow comparisons looked at once; promotion with confirmation; rollback; drift alarms and resets (D-22).
+- **Acceptance**: all planned tests pass; champion history is rebuilt from events alone; rebuild of 100,000 outcomes takes 0.85 s.
+- **Limits**: promotion compares two models and never implies an edge over the baseline; that remains the evidence gate's job.
+
+## Groundwork for M8 and M5a (2026-12-03): built and tested, milestones still open
+- **M8 parts**: startup and shutdown (`runtime/`), single-instance lock, integrity checks, backup and restore (D-27), settings, logs, diagnostics bundle, CSV import, pause/resume with missed-spin prompt. Screens are missing (need PySide6).
+- **M5a parts**: migration `0005_observation`; round detector; acceptance rules; observation ledger and review queue (D-24, D-25); validation gate and capture permission (D-26). Missing: OCR engine, frame sources, ROI and review screens (need package approval), and real images.
+- **Found by tests**: a badge hidden for three frames produced a second sighting of the same number; it is now always held for review (D-25).

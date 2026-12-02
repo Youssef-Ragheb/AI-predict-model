@@ -113,8 +113,8 @@ outcome committed -> score the prediction for that slot (same transaction)
 | :--- | :-- | :--- |
 | `0002_ledger` | M2 | `wheel_identities`; `sessions.wheel_identity_id`; `spin_slots`; `slot_resolutions`; `outcome_corrections`; `prediction_sets`; `predictions.prediction_set_id`; `prediction_status_events`; `evaluation_revisions`; evidence links changed to `RESTRICT`; unique keys; append-only triggers |
 | `0003_backtests` | M3 | `backtest_runs`, `backtest_metrics`, `evidence_snapshots` |
-| `0004_observation` | M5 | Observation columns: crop hash, frame times, votes, ROI id, reason code; `roi_profiles`; `review_events`; `capture_sessions` |
-| `0005_learning` | M7 | `training_runs`, `model_artifacts`, `champion_events`, `shadow_comparisons`, `drift_events`, `learning_checkpoints` |
+| `0005_observation` (order changed, D-23) | M5 | Observation columns: crop hash, frame times, votes, ROI id, reason code; `roi_profiles`; `review_events`; `capture_sessions` |
+| `0004_learning` (order changed, D-23) | M7 | `training_runs`, `model_artifacts`, `champion_events`, `shadow_comparisons`, `drift_events`, `learning_checkpoints` |
 
 Rules:
 - Back up automatically before every upgrade; refuse to start if the backup fails.
@@ -259,7 +259,7 @@ M5a works entirely offline. M5b needs the external permission.
 - **Objective**: EWMA, regularised logistic regression and calibration, all within the same contract.
 - **Tasks**: implement R11; temperature calibration; leakage-safe feature builder that never crosses a gap or session.
 - **Files**: `prediction/{ewma,logistic,features,calibration}.py`, `tests/test_{ewma,logistic,features,calibration}.py`, `pyproject.toml`.
-- **Dependencies**: M3; approval of `scikit-learn` (brings `joblib`).
+- **Dependencies**: M3. `scikit-learn` was not needed (D-20).
 - **Database**: none.
 - **Tests**: EWMA against hand calculation; feature values at a watermark unchanged by later data; below minimum sample every model returns the baseline; calibration uses earlier folds only; fair-wheel null simulation per model.
 - **Acceptance**: no model exceeds the 1% gate rate on fair data; results reported even when no model beats Dirichlet.

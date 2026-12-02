@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session as OrmSession, sessionmaker
 
 from rob_run.evidence.gate import NO_EDGE, PairEvidence, Verdict, judge
 from rob_run.evidence.integrity import Integrity
+from rob_run.sessions.observations import OPEN_SQL
 from rob_run.storage.orm import EvidenceSnapshotRow
 from rob_run.storage.repositories import SqlAlchemyUnitOfWork
 
@@ -42,6 +43,11 @@ _SLOTS = text(
     WHERE COALESCE(o.source, '') NOT IN ('synthetic_test', 'imported_historical')
     GROUP BY s.wheel_identity_id
     """
+)
+
+_OPEN_OBSERVATIONS = text(
+    "SELECT s.wheel_identity_id, COUNT(*) FROM raw_observations o JOIN sessions s ON s.id = o.session_id "
+    f"WHERE {OPEN_SQL} GROUP BY s.wheel_identity_id"
 )
 
 _REGISTERED = text(
@@ -85,10 +91,12 @@ class EvidenceService:
                 pair.self_reported += timing == "SELF_REPORTED"
                 if kind == "array":  # overlapping sectors are scored as separate memberships
                     pair.eligible = False
+            waiting = {wheel: count for wheel, count in db.execute(_OPEN_OBSERVATIONS)}
             integrity = {
-                wheel: Integrity(slots, missed or 0, open_ or 0, wheel in drift_alarms)
+                wheel: Integrity(slots, missed or 0, (open_ or 0) + waiting.pop(wheel, 0), wheel in drift_alarms)
                 for wheel, slots, missed, open_ in db.execute(_SLOTS)
             }
+            integrity.update({wheel: Integrity(0, 0, count, wheel in drift_alarms) for wheel, count in waiting.items()})
         return judge(
             {
                 key_for(wheel, target): PairEvidence(

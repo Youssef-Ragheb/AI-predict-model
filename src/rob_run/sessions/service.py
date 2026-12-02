@@ -19,12 +19,15 @@ from rob_run.domain.models import (
 )
 from rob_run.domain.wheels import GameRuleConfig, classify_parity, wheel_fingerprint
 from rob_run.prediction.scoring import revise_evaluations, score_outcome
-from rob_run.sessions import corrections, slots
+from rob_run.sessions import corrections, observations, slots
 from rob_run.storage.orm import (
+    ObservationSlotRow,
     OutcomeCorrectionRow,
     RawObservationRow,
+    ReviewEventRow,
     SessionRow,
     SpinOutcomeRow,
+    SpinSlotRow,
     WheelIdentityRow,
     utc_now,
 )
@@ -56,7 +59,7 @@ class SessionService:
         if not name.strip():
             raise ValueError("Session name must not be empty.")
         with SqlAlchemyUnitOfWork(self._factory) as uow:
-            wheel = self._wheel_identity(uow, rule_config, (wheel_name or rule_config.name).strip(), game_name.strip())
+            wheel = self.wheel_identity(uow, rule_config, (wheel_name or rule_config.name).strip(), game_name.strip())
             self._check_game_version(uow, wheel, game_version, wheel_unchanged_confirmed)
             config_id, _ = uow.rule_configs.create(rule_config)
             session = uow.sessions.create(
@@ -82,9 +85,10 @@ class SessionService:
             return session
 
     @staticmethod
-    def _wheel_identity(
+    def wheel_identity(
         uow: SqlAlchemyUnitOfWork, config: GameRuleConfig, wheel_name: str, game_name: str
     ) -> WheelIdentityRow:
+        """Return the identity of a physical wheel, creating it the first time."""
         if not wheel_name or not game_name:
             raise ValueError("Wheel and game names must not be empty.")
         fingerprint = wheel_fingerprint(config)
@@ -156,7 +160,9 @@ class SessionService:
 
             payload: dict[str, object] = {"from": current.status.value, "to": target_status.value}
             if target_status is SessionStatus.CLOSED:
-                if slots.unresolved_slots(uow.db, session_id):
+                if slots.unresolved_slots(uow.db, session_id) or observations.open_observations(
+                    uow.db, session_id, limit=1
+                ):
                     raise UnresolvedSlotError("Resolve or mark as missed every open spin before closing.")
                 if slots.pending_prediction_sets(uow.db, session_id):
                     if not end_pending:
@@ -191,6 +197,100 @@ class SessionService:
         """Transition an ACTIVE session to PAUSED."""
         return self.transition_session(session_id, SessionStatus.PAUSED)
 
+    def resume_session(self, session_id: int, *, missed: int | None = None) -> Session:
+        """Resume a paused session and say how many spins were missed meanwhile.
+
+        `missed=None` means unknown, which is recorded as a gap (the safe default). If an earlier
+        spin is still open, the gap waits as an open slot behind it.
+        """
+        if missed is not None and not 0 <= missed <= 1000:
+            raise ValueError("missed must lie between 0 and 1000.")
+        with SqlAlchemyUnitOfWork(self._factory, read_only=True) as uow:
+            current = uow.sessions.get(session_id)
+        if current is None:
+            raise LookupError(f"Session {session_id} not found.")
+        if current.status is not SessionStatus.PAUSED:
+            raise InvalidSessionTransitionError(f"Session {session_id} is not paused.")
+        resumed = self.start_session(session_id)
+        if missed != 0 and self._queue_break(session_id, missed):
+            return resumed
+        waiting = bool(self.open_slots(session_id))
+        for _ in range(1 if missed is None else missed):
+            if waiting:
+                self.reserve_slot(session_id, "pause")
+            elif missed is None:
+                self.declare_gap(session_id, "pause or restart, unknown number of spins")
+            else:
+                self.record_missed(session_id, "missed during pause or restart")
+        return resumed
+
+    def _queue_break(self, session_id: int, missed: int | None) -> bool:
+        """Put a pause's missed spins behind the results that still wait for review."""
+        with SqlAlchemyUnitOfWork(self._factory) as uow:
+            waiting = observations.open_observations(uow.db, session_id)
+            if not waiting:
+                return False
+            row = RawObservationRow(
+                session_id=session_id,
+                source_type="outage",
+                review_status="reviewed",
+                capture_session_id=waiting[-1].capture_session_id,
+                reason_code="CAPTURE_OUTAGE",
+                details_json={"kind": "OUTAGE", "cause": "pause or restart"},
+            )
+            uow.db.add(row)
+            uow.db.flush()
+            uow.db.add(
+                ReviewEventRow(
+                    observation_id=row.id,
+                    action="GAP" if missed is None else "MISSED_N",
+                    count=missed,
+                    author="system",
+                    reason="pause or restart",
+                )
+            )
+            uow.commit()
+            return True
+
+    def advance_in(self, uow: SqlAlchemyUnitOfWork, session_id: int) -> int:
+        """Commit reviewed and accepted observations, strictly in the order they were observed."""
+        done = 0
+        for observation in observations.open_observations(uow.db, session_id):
+            event = uow.db.scalar(select(ReviewEventRow).where(ReviewEventRow.observation_id == observation.id))
+            if event is None and observation.reason_code is not None:
+                break  # this one needs a person; everything behind it waits (decision R6)
+            self._commit_observation(uow, observation, event)
+            done += 1
+        return done
+
+    def _commit_observation(
+        self, uow: SqlAlchemyUnitOfWork, observation: RawObservationRow, event: ReviewEventRow | None
+    ) -> None:
+        session_id = observation.session_id
+        if event is None or event.action in ("CONFIRMED", "CORRECTED"):
+            label = observation.raw_ocr_text if event is None else event.label
+            assert label is not None
+            outcome = self.record_in(
+                uow, session_id, label,
+                source="ocr_auto" if event is None else "manual_review",
+                raw_observation_id=observation.id,
+                origin="observation",
+            )
+            indices = [outcome.sequence_index]
+        else:
+            reason = event.reason or "declared in review"
+            kind, status = ("GAP", "TARGET_GAP") if event.action == "GAP" else ("MISSED", "TARGET_MISSED")
+            indices = [
+                self.resolve_in(uow, session_id, kind, status, reason, None, origin="observation")
+                for _ in range(event.count if event.action == "MISSED_N" and event.count is not None else 1)
+            ]
+        for index in indices:
+            slot_id = uow.db.scalar(
+                select(SpinSlotRow.id).where(SpinSlotRow.session_id == session_id, SpinSlotRow.sequence_index == index)
+            )
+            uow.db.add(ObservationSlotRow(observation_id=observation.id, slot_id=slot_id))
+            uow.db.flush()
+
     def close_session(self, session_id: int, *, end_pending: bool = False) -> Session:
         """Transition a session to CLOSED (terminal)."""
         return self.transition_session(session_id, SessionStatus.CLOSED, end_pending=end_pending)
@@ -213,6 +313,30 @@ class SessionService:
 
         Without `sequence_index` a new slot is taken; with it, the oldest open slot is resolved.
         """
+        with SqlAlchemyUnitOfWork(self._factory) as uow:
+            outcome = self.record_in(
+                uow, session_id, label,
+                source=source,
+                raw_observation_id=raw_observation_id,
+                sequence_index=sequence_index,
+                recorded_at=recorded_at,
+            )
+            uow.commit()
+            return outcome
+
+    def record_in(
+        self,
+        uow: SqlAlchemyUnitOfWork,
+        session_id: int,
+        label: str,
+        *,
+        source: str,
+        raw_observation_id: int | None = None,
+        sequence_index: int | None = None,
+        recorded_at: datetime | None = None,
+        origin: str | None = None,
+    ) -> SpinOutcome:
+        """Append an outcome inside the caller's transaction."""
         allowed_sources = {
             "manual",
             "imported_historical",
@@ -222,37 +346,41 @@ class SessionService:
         }
         if source not in allowed_sources:
             raise ValueError(f"Unsupported outcome source '{source}'.")
-        with SqlAlchemyUnitOfWork(self._factory) as uow:
-            rule_config = self._active_rules(uow, session_id)
-            self._check_label(rule_config, label)
-            self._check_observation(uow, session_id, raw_observation_id)
-            slot = slots.slot_to_resolve(uow.db, session_id, sequence_index, source)
-            outcome = uow.spin_outcomes.append(
-                session_id=session_id,
-                label=label,
-                parity=classify_parity(label).value,
-                source=source,
-                sequence_index=slot.sequence_index,
-                raw_observation_id=raw_observation_id,
-                recorded_at=recorded_at,
-            )
-            slots.resolve(uow.db, slot, "OUTCOME", outcome_id=outcome.id)
-            row = uow.db.get(SpinOutcomeRow, outcome.id)
-            pending = slots.pending_prediction_sets(uow.db, session_id, slot.sequence_index)
-            score_outcome(uow.db, row, [p.id for p in pending], rule_config)
-            uow.audit_events.append(
-                entity_type="session",
-                entity_id=session_id,
-                action="spin_recorded",
-                payload={
-                    "outcome_id": outcome.id,
-                    "sequence_index": outcome.sequence_index,
-                    "label": label,
-                    "source": source,
-                },
-            )
-            uow.commit()
-            return outcome
+        rule_config = self._active_rules(uow, session_id)
+        self._check_label(rule_config, label)
+        self._check_observation(uow, session_id, raw_observation_id)
+        self._check_no_open_observation(uow, session_id, origin)
+        slot = slots.slot_to_resolve(uow.db, session_id, sequence_index, origin or source)
+        outcome = uow.spin_outcomes.append(
+            session_id=session_id,
+            label=label,
+            parity=classify_parity(label).value,
+            source=source,
+            sequence_index=slot.sequence_index,
+            raw_observation_id=raw_observation_id,
+            recorded_at=recorded_at,
+        )
+        slots.resolve(uow.db, slot, "OUTCOME", outcome_id=outcome.id)
+        row = uow.db.get(SpinOutcomeRow, outcome.id)
+        pending = slots.pending_prediction_sets(uow.db, session_id, slot.sequence_index)
+        score_outcome(uow.db, row, [p.id for p in pending], rule_config)
+        uow.audit_events.append(
+            entity_type="session",
+            entity_id=session_id,
+            action="spin_recorded",
+            payload={
+                "outcome_id": outcome.id,
+                "sequence_index": outcome.sequence_index,
+                "label": label,
+                "source": source,
+            },
+        )
+        return outcome
+
+    @staticmethod
+    def _check_no_open_observation(uow: SqlAlchemyUnitOfWork, session_id: int, origin: str | None) -> None:
+        if origin != "observation" and observations.open_observations(uow.db, session_id, limit=1):
+            raise UnresolvedSlotError("A detected result must be reviewed before another spin is recorded.")
 
     @staticmethod
     def _active_rules(uow: SqlAlchemyUnitOfWork, session_id: int) -> GameRuleConfig:
@@ -285,6 +413,7 @@ class SessionService:
         """Reserve the next spin before its result is known for certain; return its sequence index."""
         with SqlAlchemyUnitOfWork(self._factory) as uow:
             self._active_rules(uow, session_id)
+            self._check_no_open_observation(uow, session_id, origin)
             slot = slots.reserve(uow.db, session_id, origin)
             uow.audit_events.append(
                 "session", session_id, "slot_reserved", {"sequence_index": slot.sequence_index, "origin": origin}
@@ -303,19 +432,35 @@ class SessionService:
     def _resolve_without_outcome(
         self, session_id: int, kind: str, status: str, reason: str, sequence_index: int | None
     ) -> int:
+        with SqlAlchemyUnitOfWork(self._factory) as uow:
+            index = self.resolve_in(uow, session_id, kind, status, reason, sequence_index)
+            uow.commit()
+            return index
+
+    def resolve_in(
+        self,
+        uow: SqlAlchemyUnitOfWork,
+        session_id: int,
+        kind: str,
+        status: str,
+        reason: str,
+        sequence_index: int | None,
+        *,
+        origin: str = "declared",
+    ) -> int:
+        """Resolve a slot as missed or as a gap inside the caller's transaction."""
         if not reason.strip():
             raise ValueError("A reason is required.")
-        with SqlAlchemyUnitOfWork(self._factory) as uow:
-            self._active_rules(uow, session_id)
-            slot = slots.slot_to_resolve(uow.db, session_id, sequence_index, "declared")
-            slots.resolve(uow.db, slot, kind, reason=reason.strip())
-            slots.end_predictions(uow.db, session_id, status, reason.strip(), slot.sequence_index)
-            uow.audit_events.append(
-                "session", session_id, f"spin_{kind.lower()}",
-                {"sequence_index": slot.sequence_index, "reason": reason.strip()},
-            )
-            uow.commit()
-            return slot.sequence_index
+        self._active_rules(uow, session_id)
+        self._check_no_open_observation(uow, session_id, origin)
+        slot = slots.slot_to_resolve(uow.db, session_id, sequence_index, origin)
+        slots.resolve(uow.db, slot, kind, reason=reason.strip())
+        slots.end_predictions(uow.db, session_id, status, reason.strip(), slot.sequence_index)
+        uow.audit_events.append(
+            "session", session_id, f"spin_{kind.lower()}",
+            {"sequence_index": slot.sequence_index, "reason": reason.strip()},
+        )
+        return slot.sequence_index
 
     def open_slots(self, session_id: int) -> list[int]:
         """Return the sequence indices that still need a resolution."""

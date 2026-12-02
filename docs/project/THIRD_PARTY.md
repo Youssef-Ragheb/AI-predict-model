@@ -12,7 +12,7 @@ For full repository audits and license files, see `THIRD_PARTY_NOTICES.md` and `
 | :--- | :--- | :--- |
 | `src/roulette_lab/wheels.py` | `src/rob_run/domain/wheels.py` (Phase 1) | **Adapted** (extended with clockwise order, sectors, `0`/`00` parity). |
 | `src/roulette_lab/statistics.py` | `src/rob_run/stats/bias.py` (Phase 3) | **Adapted** (chi-square, Monte Carlo p-value, max-count test, Dirichlet posterior, spin simulator). |
-| `src/roulette_lab/sequential.py` | Phase 5 | **Deferred** (not yet extracted). |
+| `src/roulette_lab/sequential.py` | Phase 5 | **Not used** (D-22: drift detection is our own code). |
 
 ## 2. Installed Dependencies (Zero-Cost, Windows 10 + Python 3.13 Verified)
 

@@ -9,15 +9,30 @@ from rob_run.backtesting import build_report, walk_forward
 from rob_run.backtesting.runs import save_report
 from rob_run.domain.wheels import GameRuleConfig, WheelKind, make_fair_wheel, wheel_fingerprint
 from rob_run.evidence.service import EvidenceService
+from rob_run.capture.permission import record_permission
+from rob_run.learning.champion import champion_id
+from rob_run.learning.registry import register
 from rob_run.prediction.predictors import UniformBaseline
 from rob_run.storage.database import DatabaseConfig, create_db_engine, downgrade_migrations, run_migrations
-from rob_run.storage.orm import Base
+from rob_run.storage.orm import (
+    Base,
+    ComparisonResultRow,
+    DriftEventRow,
+    ModelArtifactRow,
+    ShadowComparisonRow,
+    TrainingRunRow,
+)
+from rob_run.storage.repositories import SqlAlchemyUnitOfWork
+from rob_run.validation.review import ObservationService
+from rob_run.validation.round_state import Candidate
 
 APPEND_ONLY = {
     "rule_configs", "wheel_identities", "raw_observations", "spin_slots", "spin_outcomes", "slot_resolutions",
     "outcome_corrections", "model_versions", "prediction_sets", "predictions", "prediction_status_events",
     "evaluations", "evaluation_revisions", "audit_events", "backtest_runs", "backtest_metrics",
-    "evidence_snapshots",
+    "evidence_snapshots", "training_runs", "model_artifacts", "shadow_comparisons", "comparison_results",
+    "champion_events", "drift_events", "learning_checkpoints", "roi_profiles", "capture_sessions",
+    "observation_slots", "review_events", "capture_permissions", "ocr_validation_runs",
 }
 STAMP = "2026-01-01 00:00:00.000000"
 
@@ -141,8 +156,11 @@ def test_trigger_inventory(ledger):
     names = {r[0] for r in ledger.rows("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
     expected = {f"{t}_no_{v}" for t in APPEND_ONLY for v in ("update", "delete")}
     expected |= {
-        "slot_resolutions_match", "slot_resolutions_in_order", "spin_slots_contiguous", "prediction_sets_before_outcome", "predictions_before_outcome",
+        "slot_resolutions_match", "slot_resolutions_in_order", "spin_slots_contiguous",
+        "champion_promotion_passed", "prediction_sets_before_outcome", "predictions_before_outcome",
         "evaluations_match_target", "status_events_not_evaluated", "evaluation_revisions_match",
+        "prediction_sets_no_open_observation", "observation_slots_in_order", "spin_slots_behind_observations",
+        "ocr_auto_needs_validation", "live_capture_needs_permission",
     }
     assert names == expected
 
@@ -159,6 +177,30 @@ def _fill(ledger):
     wheel = make_fair_wheel(WheelKind.EUROPEAN)
     report = build_report(walk_forward([[1, 2, 3]], wheel, UniformBaseline), GameRuleConfig.default_european())
     save_report(ledger.factory, kind="test", model_name="uniform", config={}, report=report)
+    ledger.predictions.save_checkpoints()
+    with SqlAlchemyUnitOfWork(ledger.factory) as uow:
+        champion = champion_id(uow.db, s.wheel_identity_id)
+        challenger = register(uow.db, UniformBaseline(wheel)).id
+        uow.db.add(ModelArtifactRow(sha256="x", payload="{}"))
+        uow.db.add(TrainingRunRow(
+            wheel_identity_id=1, model_name="m", cutoff_resolution_id=0, cutoff_correction_id=0,
+            history_hash="h", sample_size=0, reason="r", summary_json={}))
+        row = ShadowComparisonRow(
+            wheel_identity_id=1, challenger_id=challenger, champion_id=champion, horizon=1, after_prediction_set_id=0)
+        uow.db.add(row)
+        uow.db.flush()
+        uow.db.add(ComparisonResultRow(comparison_id=row.id, passed=False, details_json={}))
+        uow.db.add(DriftEventRow(wheel_identity_id=1, kind="RESET", resolution_id=0, details_json={}))
+        uow.commit()
+    observation = ObservationService(ledger.factory, ledger.sessions)
+    profile = observation.save_roi_profile("badge", "Unspecified", {"x": 1})
+    observation.record_validation(profile, images=1, accepted=1, false_accepts=0, correct=1, dataset_sha256="d")
+    record_permission(ledger.factory, "Unspecified", granted=False, basis="not asked yet", confirmed_by="tester")
+    sent = observation.submit(
+        observation.start_capture(s.id, "image", roi_profile_id=profile),
+        Candidate("IMAGE", "5", 0.99, ("red",), (), 1, 0.0, 0.0),
+    )
+    observation.confirm(sent.observation_id, "5", author="tester")
     with ledger.engine.begin() as conn:
         conn.exec_driver_sql(
             "INSERT INTO raw_observations (session_id, source_type, review_status, captured_at) "
