@@ -16,12 +16,30 @@ venv/
 
 # Runtime data & local databases (keep outside OneDrive as well)
 data/
+backups/
+captures/
+ocr_output/
+logs/
+*.log
 *.db
 *.db-wal
 *.db-shm
 *.sqlite*
 
-# IDE / OS
+# Secrets & credentials
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# Screenshots & temporary images
+*.png
+*.jpg
+*.jpeg
+!tests/fixtures/**/*.png
+
+# IDE / OS / Build
 .vscode/
 .idea/
 Thumbs.db
