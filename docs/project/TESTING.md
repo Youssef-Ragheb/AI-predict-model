@@ -3,7 +3,7 @@
 ## 1. Environment & Reproducibility Status
 
 > [!WARNING]
-> **Dependency Reproducibility**: `pyproject.toml` and `uv.lock` declare Phase 1 + Phase 3 dependencies (`alembic`, `numpy`, `pydantic`, `SQLAlchemy`, `scipy`, `statsmodels`, `pytest`). A fresh `uv sync --python 3.13` reproduces the **27 Phase 1 + Phase 3 tests** (`test_wheels`, `test_rules`, `test_storage`, `test_sessions`, `test_stats`). Reproducing all **33 tests** (including the 6 Phase 2 spike tests) requires the additional `uv pip install` step below until Phase 2 integration is approved.
+> **Dependency Reproducibility**: `pyproject.toml` and `uv.lock` declare Phase 1 + Phase 3 dependencies (`alembic`, `numpy`, `pydantic`, `SQLAlchemy`, `scipy`, `statsmodels`, `pytest`). A fresh `uv sync --python 3.13` reproduces the **28 Phase 1 + Phase 3 tests** (`test_wheels`, `test_rules`, `test_storage`, `test_sessions`, `test_stats`). Reproducing all **34 tests** (including the 6 Phase 2 spike tests) requires the additional `uv pip install` step below until Phase 2 integration is approved.
 
 Virtual environment and cache live outside OneDrive on `M:` to prevent sync locks and conserve `C:` disk space:
 
@@ -11,11 +11,11 @@ Virtual environment and cache live outside OneDrive on `M:` to prevent sync lock
 $env:UV_CACHE_DIR = "M:\uv-cache"
 $env:UV_PROJECT_ENVIRONMENT = "M:\venvs\rob-run-intelligence"
 
-# 1. Reproduces Phase 1 + Phase 3 (27 tests):
+# 1. Reproduces Phase 1 + Phase 3 (28 tests):
 uv sync --python 3.13
 uv run --no-sync pytest tests/test_rules.py tests/test_sessions.py tests/test_storage.py tests/test_wheels.py tests/test_stats.py -v
 
-# 2. Additional spike packages required to reproduce all 33 tests (Phase 1 + 2 + 3):
+# 2. Additional spike packages required to reproduce all 34 tests (Phase 1 + 2 + 3):
 uv pip install --python M:\venvs\rob-run-intelligence\Scripts\python.exe mss rapidocr onnxruntime opencv-python-headless
 uv run --no-sync pytest -v
 ```
@@ -23,9 +23,9 @@ uv run --no-sync pytest -v
 ## 2. Observed Test Results
 
 - **Command**: `uv run --no-sync pytest -v` (in `M:\venvs\rob-run-intelligence`)
-- **Result**: **33 passed in 4.04s** (`0` failed, `0` skipped):
-  - **Phase 1 (22 tests — reproducible via `uv sync`)**: `test_wheels.py` (10), `test_rules.py` (4), `test_storage.py` (5 — includes new `downgrade` + `UniqueConstraint` + `RESTRICT` tests), `test_sessions.py` (3).
-  - **Phase 3 (5 tests — reproducible via `uv sync`)**: `test_stats.py` (5: known counts/parity/empty sectors, configured sectors + mixed-source warning, fair European wheel FDR check, planted-bias detection, Dirichlet posterior + invalid inputs).
+- **Result**: **34 passed in 4.46s** (`0` failed, `0` skipped):
+  - **Phase 1 (22 tests — reproducible via `uv sync`)**: `test_wheels.py` (10), `test_rules.py` (4), `test_storage.py` (5), `test_sessions.py` (3).
+  - **Phase 3 (6 tests — reproducible via `uv sync`)**: `test_stats.py` (6: independent known-answer Pearson chi-square, MC floor, binomial, Wilson CI, Dirichlet, BH-FDR without double adjustment, runs test + circular boundary correlation, non-uniform wheel adequacy & union-bound max-count, fair vs biased wheel).
   - **Phase 2 Spikes (6 tests — require spike packages)**: `test_phase2_spikes.py` (5), `test_phase2_e2e.py` (1).
 
 ## 3. Verified vs. Unverified Behavior

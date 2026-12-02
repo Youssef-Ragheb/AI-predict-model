@@ -22,12 +22,12 @@ from rob_run.stats.bias import (
 )
 
 
-class SampleSizeStatus(str, Enum):
-    """Sample-size adequacy tier for statistical interpretation."""
+class AsymptoticAdequacy(str, Enum):
+    """Sample-size adequacy for asymptotic chi-square approximation (NOT statistical power)."""
 
     INSUFFICIENT_DATA = "insufficient_data"
-    EXPLORATORY = "exploratory"
-    STATISTICALLY_POWERED = "statistically_powered"
+    EXPLORATORY_SMALL_EXPECTED = "exploratory_small_expected"
+    ASYMPTOTIC_CHI_SQUARE_VALID = "asymptotic_chi_square_valid"
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,11 +93,11 @@ class RollingWindowPoint:
 
 @dataclass(frozen=True, slots=True)
 class IndependenceReport:
-    """Sequential independence checks (Wald-Wolfowitz runs test and lag-1 autocorrelation)."""
+    """Sequential independence checks (Wald-Wolfowitz runs test and circular lag-1 correlation)."""
 
     runs_z_stat: float | None
     runs_p_value: float | None
-    lag1_wheel_autocorr: float | None
+    lag1_circular_wheel_corr: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,13 +106,15 @@ class StatisticalAnalysisReport:
 
     total_spins: int
     data_sources: tuple[str, ...]
-    sample_size_status: SampleSizeStatus
+    asymptotic_adequacy: AsymptoticAdequacy
     parity: ParityDistributionReport
     sectors: tuple[SectorFrequencyItem, ...]
     numbers: NumberFrequencyReport
     independence: IndependenceReport
     rolling_window: tuple[RollingWindowPoint, ...]
+    raw_p_values: dict[str, float]
     fdr_adjusted_p_values: dict[str, float]
+    hypothesis_family_description: str
     limitations: tuple[str, ...]
 
 
@@ -162,23 +164,21 @@ def _compute_parity_report(labels: Sequence[str], wheel: WheelSpec) -> ParityDis
     )
 
 
-def _compute_sector_reports(
+def _compute_sector_items_raw(
     labels: Sequence[str],
     rule_config: GameRuleConfig,
     wheel: WheelSpec,
-) -> tuple[SectorFrequencyItem, ...]:
+) -> list[SectorFrequencyItem]:
     if not rule_config.sectors:
-        return ()
+        return []
     total = len(labels)
     prob_by_label = dict(zip(wheel.labels, wheel.probabilities))
     items: list[SectorFrequencyItem] = []
-    raw_pvals: list[float] = []
     for sector in rule_config.sectors:
         sector_set = set(sector.labels)
         obs = sum(1 for lbl in labels if lbl in sector_set)
         theo_p = float(sum(prob_by_label[lbl] for lbl in sector.labels))
         pval = float(scipy.stats.binomtest(obs, total, p=theo_p).pvalue)
-        raw_pvals.append(pval)
         items.append(
             SectorFrequencyItem(
                 name=sector.name,
@@ -191,25 +191,32 @@ def _compute_sector_reports(
                 binomial_p_value=pval,
             )
         )
-    adj = scipy.stats.false_discovery_control(raw_pvals, method="bh")
-    return tuple(
-        SectorFrequencyItem(
-            name=it.name,
-            pocket_count=it.pocket_count,
-            observed_count=it.observed_count,
-            expected_count=it.expected_count,
-            observed_proportion=it.observed_proportion,
-            theoretical_proportion=it.theoretical_proportion,
-            ci95=it.ci95,
-            binomial_p_value=it.binomial_p_value,
-            fdr_adjusted_p_value=float(adj_p),
-        )
-        for it, adj_p in zip(items, adj)
-    )
+    return items
+
+
+def _circular_lag1_correlation(angles: np.ndarray) -> float | None:
+    """Jammalamadaka-Sarma circular correlation coefficient for lag-1 wheel angles."""
+    if angles.size < 3:
+        return None
+    x = angles[:-1]
+    y = angles[1:]
+    mean_x = float(np.arctan2(np.mean(np.sin(x)), np.mean(np.cos(x))))
+    mean_y = float(np.arctan2(np.mean(np.sin(y)), np.mean(np.cos(y))))
+    sin_x = np.sin(x - mean_x)
+    sin_y = np.sin(y - mean_y)
+    denom = float(np.sqrt(np.sum(sin_x ** 2) * np.sum(sin_y ** 2)))
+    if denom <= 1e-12:
+        return None
+    corr = float(np.sum(sin_x * sin_y) / denom)
+    return corr if np.isfinite(corr) else None
 
 
 def _compute_independence(labels: Sequence[str], wheel: WheelSpec) -> IndependenceReport:
-    binary_nz = [1 if classify_parity(lbl) is Parity.ODD else 0 for lbl in labels if classify_parity(lbl) is not Parity.ZERO]
+    binary_nz = [
+        1 if classify_parity(lbl) is Parity.ODD else 0
+        for lbl in labels
+        if classify_parity(lbl) is not Parity.ZERO
+    ]
     runs_z: float | None = None
     runs_p: float | None = None
     if len(binary_nz) >= 10 and len(set(binary_nz)) == 2:
@@ -218,14 +225,17 @@ def _compute_independence(labels: Sequence[str], wheel: WheelSpec) -> Independen
             runs_z = float(z_stat)
             runs_p = float(p_val)
 
-    lag1: float | None = None
-    if len(labels) >= 3:
-        indices = np.array([wheel.pocket_index(lbl) for lbl in labels], dtype=float)
-        if np.std(indices[:-1]) > 0 and np.std(indices[1:]) > 0:
-            corr = float(np.corrcoef(indices[:-1], indices[1:])[0, 1])
-            if np.isfinite(corr):
-                lag1 = corr
-    return IndependenceReport(runs_z_stat=runs_z, runs_p_value=runs_p, lag1_wheel_autocorr=lag1)
+    pocket_count = len(wheel.clockwise_order)
+    angles = np.array(
+        [2.0 * np.pi * wheel.pocket_index(lbl) / pocket_count for lbl in labels],
+        dtype=float,
+    )
+    circ_corr = _circular_lag1_correlation(angles)
+    return IndependenceReport(
+        runs_z_stat=runs_z,
+        runs_p_value=runs_p,
+        lag1_circular_wheel_corr=circ_corr,
+    )
 
 
 def _compute_rolling_window(
@@ -280,19 +290,19 @@ def analyze_outcomes(
     total = len(labels)
     pocket_count = len(wheel.labels)
 
-    if total < 30:
-        sample_status = SampleSizeStatus.INSUFFICIENT_DATA
-    elif total < 5 * pocket_count:
-        sample_status = SampleSizeStatus.EXPLORATORY
-    else:
-        sample_status = SampleSizeStatus.STATISTICALLY_POWERED
-
     label_to_pos = {lbl: i for i, lbl in enumerate(wheel.labels)}
     counts = np.zeros(pocket_count, dtype=np.int64)
     for lbl in labels:
         counts[label_to_pos[lbl]] += 1
 
     fairness = chi_square_fairness(counts, wheel)
+    if total < 30:
+        adequacy = AsymptoticAdequacy.INSUFFICIENT_DATA
+    elif not fairness.asymptotic_valid:
+        adequacy = AsymptoticAdequacy.EXPLORATORY_SMALL_EXPECTED
+    else:
+        adequacy = AsymptoticAdequacy.ASYMPTOTIC_CHI_SQUARE_VALID
+
     rng = np.random.default_rng(rng_seed)
     mc_p = monte_carlo_global_pvalue(counts, wheel, monte_carlo_simulations, rng)
     max_cnt = max_count_test(counts, wheel, monte_carlo_simulations, rng)
@@ -315,27 +325,44 @@ def analyze_outcomes(
     )
 
     parity_report = _compute_parity_report(labels, wheel)
-    sector_reports = _compute_sector_reports(labels, rule_config, wheel)
+    raw_sectors = _compute_sector_items_raw(labels, rule_config, wheel)
     independence = _compute_independence(labels, wheel)
     rolling = _compute_rolling_window(labels, wheel, rolling_window_size)
 
-    test_pvals: dict[str, float] = {"global_number_mc": mc_p}
+    # Single Benjamini-Hochberg family across all global & configured-sector tests (no double adjustment)
+    raw_pvals: dict[str, float] = {"global_number_mc": mc_p}
     if parity_report.binomial_p_value_odd_vs_even is not None:
-        test_pvals["odd_vs_even_binomial"] = parity_report.binomial_p_value_odd_vs_even
+        raw_pvals["odd_vs_even_binomial"] = parity_report.binomial_p_value_odd_vs_even
     if independence.runs_p_value is not None:
-        test_pvals["odd_even_runs"] = independence.runs_p_value
-    for sec in sector_reports:
-        test_pvals[f"sector:{sec.name}"] = sec.binomial_p_value
+        raw_pvals["odd_even_runs"] = independence.runs_p_value
+    for sec in raw_sectors:
+        raw_pvals[f"sector:{sec.name}"] = sec.binomial_p_value
 
-    adj_vals = scipy.stats.false_discovery_control(list(test_pvals.values()), method="bh")
-    fdr_map = {k: float(v) for k, v in zip(test_pvals.keys(), adj_vals)}
+    adj_vals = scipy.stats.false_discovery_control(list(raw_pvals.values()), method="bh")
+    fdr_map = {k: float(v) for k, v in zip(raw_pvals.keys(), adj_vals)}
+
+    sector_reports = tuple(
+        SectorFrequencyItem(
+            name=sec.name,
+            pocket_count=sec.pocket_count,
+            observed_count=sec.observed_count,
+            expected_count=sec.expected_count,
+            observed_proportion=sec.observed_proportion,
+            theoretical_proportion=sec.theoretical_proportion,
+            ci95=sec.ci95,
+            binomial_p_value=sec.binomial_p_value,
+            fdr_adjusted_p_value=fdr_map[f"sector:{sec.name}"],
+        )
+        for sec in raw_sectors
+    )
 
     limitations: list[str] = [
-        "Statistical tests evaluate consistency with the configured theoretical baseline; low p-values do not automatically establish future predictability."
+        "Statistical tests evaluate consistency with the configured theoretical baseline; low p-values do not automatically establish future predictability.",
+        "Asymptotic chi-square validity (all expected counts >= 5) is NOT a statistical power calculation; power requires specifying an effect size and alpha.",
     ]
-    if sample_status is not SampleSizeStatus.STATISTICALLY_POWERED:
+    if adequacy is not AsymptoticAdequacy.ASYMPTOTIC_CHI_SQUARE_VALID:
         limitations.append(
-            f"Sample size (N={total}) is below {5 * pocket_count} spins; per-pocket asymptotic chi-square assumptions are not met."
+            f"At N={total}, minimum expected pocket count is {min(fairness.expected_counts):.2f} (< 5.0); rely on the Monte Carlo global p-value rather than asymptotic chi-square."
         )
     if "synthetic_test" in sources and len(sources) > 1:
         limitations.append("WARNING: Dataset mixes synthetic_test data with other observation sources.")
@@ -345,12 +372,18 @@ def analyze_outcomes(
     return StatisticalAnalysisReport(
         total_spins=total,
         data_sources=sources,
-        sample_size_status=sample_status,
+        asymptotic_adequacy=adequacy,
         parity=parity_report,
         sectors=sector_reports,
         numbers=number_report,
         independence=independence,
         rolling_window=rolling,
+        raw_p_values=raw_pvals,
         fdr_adjusted_p_values=fdr_map,
+        hypothesis_family_description=(
+            "Single Benjamini-Hochberg FDR family over: global_number_mc, "
+            "odd_vs_even_binomial (if defined), odd_even_runs (if defined), "
+            "and each configured sector binomial test."
+        ),
         limitations=tuple(limitations),
     )

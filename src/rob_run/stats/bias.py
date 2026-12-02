@@ -146,12 +146,20 @@ def max_count_test(
     observed_max = int(values.max())
     max_idx = int(np.argmax(values))
     naive_p_value = float(scipy.stats.binom.sf(observed_max - 1, total, float(wheel.probabilities[max_idx])))
+    # Valid union-bound (Bonferroni) for both uniform and non-uniform wheels:
+    # sum_{i=1..K} P(X_i >= observed_max | p_i)
+    union_bound_p = float(
+        min(
+            1.0,
+            np.sum(scipy.stats.binom.sf(observed_max - 1, total, wheel.probabilities)),
+        )
+    )
     simulated_maxima = rng.multinomial(total, wheel.probabilities, size=simulations).max(axis=1)
     familywise_p_value = float((1 + np.count_nonzero(simulated_maxima >= observed_max)) / (simulations + 1))
     return MaxCountResult(
         observed_max=observed_max,
         naive_p_value=naive_p_value,
-        bonferroni_p_value=min(1.0, pocket_count * naive_p_value),
+        bonferroni_p_value=union_bound_p,
         familywise_p_value=familywise_p_value,
         simulations=simulations,
     )

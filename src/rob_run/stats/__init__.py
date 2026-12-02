@@ -11,17 +11,18 @@ from .bias import (
     simulate_spin_counts,
 )
 from .engine import (
+    AsymptoticAdequacy,
     IndependenceReport,
     NumberFrequencyReport,
     ParityDistributionReport,
     RollingWindowPoint,
-    SampleSizeStatus,
     SectorFrequencyItem,
     StatisticalAnalysisReport,
     analyze_outcomes,
 )
 
 __all__ = [
+    "AsymptoticAdequacy",
     "FairnessResult",
     "IndependenceReport",
     "MaxCountResult",
@@ -29,7 +30,6 @@ __all__ = [
     "ParityDistributionReport",
     "PosteriorEstimate",
     "RollingWindowPoint",
-    "SampleSizeStatus",
     "SectorFrequencyItem",
     "StatisticalAnalysisReport",
     "analyze_outcomes",

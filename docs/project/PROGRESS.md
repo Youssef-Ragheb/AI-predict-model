@@ -34,4 +34,4 @@
 - **Implemented (`src/rob_run/stats/`)**:
   - `bias.py`: Adapted from MIT `Roulette-Analytics-Lab` (`statistics.py` @ `288497a`) for `chi_square_fairness`, `monte_carlo_global_pvalue`, `max_count_test`, `dirichlet_posterior`, `simulate_spin_counts`.
   - `engine.py`: `analyze_outcomes` computing number frequencies, Odd/Even/Zero (`0`/`00` excluded), configurable wheel-sector frequencies, rolling-window stats, Wald-Wolfowitz runs test + lag-1 autocorrelation, Wilson 95% CIs, Benjamini-Hochberg FDR, sample-size tiers, and scientific limitations.
-- **Verified**: `uv run --no-sync pytest -v` passed **33 / 33** tests (`4.04s`, `0` skipped).
+- **Verified**: `uv run --no-sync pytest -v` passed **34 / 34** tests (`4.46s`, `0` skipped), including Phase 3 review fixes (`AsymptoticAdequacy`, single-pass BH-FDR with `raw_p_values`, circular lag-1 correlation, union-bound max-count for non-uniform wheels, and independent known-answer tests).

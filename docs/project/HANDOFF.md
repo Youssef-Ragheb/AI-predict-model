@@ -11,9 +11,9 @@
 
 - **VERIFIED (Supported by Committed Code & Test Output)**:
   - **Phase 1**: `domain/`, `storage/` (including `downgrade_migrations`, `UniqueConstraint`, `ondelete="RESTRICT"`), `sessions/` (`record_outcome` with explicit provenance source), **22 / 22** Phase 1 tests pass.
-  - **Phase 3**: `src/rob_run/stats/` (`bias.py` adapted from MIT `Roulette-Analytics-Lab`, `engine.py` with frequency, Odd/Even/Zero, configurable sectors, rolling window, runs/autocorrelation, Wilson CIs, Benjamini-Hochberg FDR, sample-size awareness) + **5 / 5** Phase 3 tests pass (`tests/test_stats.py`).
-  - **Phase 1 + Phase 3 (`27` tests)** are reproducible via `uv sync --python 3.13` (`scipy==1.18.1`, `statsmodels==0.15.0` added to `pyproject.toml` & `uv.lock`).
-  - **Phase 2 Spikes**: **6 / 6** tests pass (**33 / 33** total) when Phase 2 spike packages are installed (`TESTING.md`).
+  - **Phase 3**: `src/rob_run/stats/` (`bias.py` adapted from MIT `Roulette-Analytics-Lab` with valid union-bound max-count correction; `engine.py` with `AsymptoticAdequacy`, single-pass BH-FDR separating `raw_p_values` and `fdr_adjusted_p_values`, Jammalamadaka-Sarma circular lag-1 wheel correlation, Wilson CIs, rolling window, runs test) + **6 / 6** Phase 3 tests pass (`tests/test_stats.py`).
+  - **Phase 1 + Phase 3 (`28` tests)** are reproducible via `uv sync --python 3.13`.
+  - **Phase 2 Spikes**: **6 / 6** tests pass (**34 / 34** total) when Phase 2 spike packages are installed (`TESTING.md`).
 - **REPORTED (Ephemeral Benchmark Artifact)**:
   - `RapidOCR` 114-image **synthetic** A/B benchmark (`docs/phase2/OCR_VALIDATION.md`), `295.21 ms` mean CPU latency (exceeds `<50 ms` target).
 - **NOT VERIFIED / BLOCKED (Remaining Phase 2 Issues — Non-Blocking for Phase 3, Required Before Final Release)**:
